@@ -371,6 +371,7 @@ export interface StoreSettings {
   gmailAppUser?: string; // Custom Gmail address for Nodemailer
   gmailAppPassword?: string; // Custom Gmail App Password (16 characters)
   pinCode?: string; // 4+ digit secret PIN protecting the phone account across all devices
+  pinCodeHash?: string; // Cryptographically secure PBKDF2 hash of the PIN
   whatsappGatewayUrl?: string; // Optional webhook/CallMeBot URL for background WhatsApp OTP
   metaPhoneNumberId?: string; // Meta WhatsApp Cloud API Phone Number ID
   metaAccessToken?: string; // Meta WhatsApp Cloud API Permanent/System Access Token
@@ -584,4 +585,27 @@ export type AppTab =
   | 'suppliers'
   | 'reports'
   | 'activity'
-  | 'settings';
+  | 'settings'
+  | 'platform-admin';
+
+export interface CloudShopRecord {
+  phone: string;
+  phoneNumber?: string;
+  storeName: string;
+  adminName?: string;
+  ownerName?: string;
+  email?: string;
+  adminEmail?: string;
+  pinCode?: string;
+  status?: 'active' | 'suspended' | 'blocked' | 'deleted';
+  suspendedReason?: string;
+  suspendedAt?: string;
+  subscriptionStatus?: 'trial' | 'active' | 'expired';
+  subscriptionPlan?: string;
+  subscriptionExpiresAt?: string;
+  subscriptionDays?: number;
+  broadcastNotice?: string | { message: string; type?: string; sentAt?: string } | null;
+  created_at?: string;
+  updated_at?: string;
+  shopMembersCount?: number;
+}

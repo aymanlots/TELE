@@ -81,46 +81,44 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
   const margin = 12;
   const contentWidth = pageWidth - margin * 2;
 
-  // 1. Double Gold Border
-  // Outer gold border
-  doc.setDrawColor(212, 175, 55); // #D4AF37
-  doc.setLineWidth(1.2);
-  doc.rect(margin - 4, margin - 4, contentWidth + 8, pageHeight - margin * 2 + 8);
-
-  // Inner subtle border
-  doc.setDrawColor(226, 186, 84); // #E2BA54
+  // 1. Clean Thin Grey Border (Ink Saver)
+  doc.setDrawColor(229, 231, 235); // #E5E7EB
   doc.setLineWidth(0.4);
-  doc.rect(margin - 2, margin - 2, contentWidth + 4, pageHeight - margin * 2 + 4);
+  doc.rect(margin, margin, contentWidth, pageHeight - margin * 2);
 
-  // 2. Header Top Bar
-  doc.setFillColor(30, 30, 36); // #1E1E24
+  // 2. Header Top Bar (Pure White / Light Grey Tint, No Heavy Dark Fills)
+  doc.setFillColor(249, 250, 251); // #F9FAFB
   doc.roundedRect(margin, margin, contentWidth, 38, 2, 2, 'F');
+  doc.setDrawColor(229, 231, 235);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(margin, margin, contentWidth, 38, 2, 2, 'S');
 
-  // Gold accent line under header
-  doc.setFillColor(212, 175, 55);
-  doc.rect(margin, margin + 38, contentWidth, 1.5, 'F');
+  // Thin separator under header
+  doc.setDrawColor(209, 213, 219); // #D1D5DB
+  doc.setLineWidth(0.3);
+  doc.line(margin, margin + 38, margin + contentWidth, margin + 38);
 
   // Store Brand / Name
   const fallbackStoreName = settings.language === 'ar' ? 'متجري' : 'Mon Magasin';
   const storeName = settings.storeName?.trim() || fallbackStoreName;
   if (containsArabic(storeName)) {
-    const rendered = renderArabicTextToDataUrl(storeName, 30, '#D4AF37', true);
+    const rendered = renderArabicTextToDataUrl(storeName, 30, '#111827', true);
     doc.addImage(rendered.dataUrl, 'PNG', margin + 6, margin + 4, rendered.widthMm * 0.72, rendered.heightMm * 0.72);
   } else {
-    doc.setTextColor(212, 175, 55);
+    doc.setTextColor(17, 24, 39);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(18);
     doc.text(storeName.toUpperCase(), margin + 6, margin + 12);
   }
 
   // Store Subtitle & Details
-  doc.setTextColor(200, 200, 205);
+  doc.setTextColor(75, 85, 99);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   const sub = settings.storeSubtitle?.trim();
   if (sub) {
     if (containsArabic(sub)) {
-      const renderedSub = renderArabicTextToDataUrl(sub, 18, '#C8C8CD', false);
+      const renderedSub = renderArabicTextToDataUrl(sub, 18, '#4B5563', false);
       doc.addImage(renderedSub.dataUrl, 'PNG', margin + 6, margin + 14, renderedSub.widthMm * 0.45, renderedSub.heightMm * 0.45);
     } else {
       doc.text(sub, margin + 6, margin + 18);
@@ -133,7 +131,7 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
   const contactText = contactParts.join('  |  ');
   if (contactText) {
     if (containsArabic(contactText)) {
-      const renderedContact = renderArabicTextToDataUrl(contactText, 16, '#C8C8CD', false);
+      const renderedContact = renderArabicTextToDataUrl(contactText, 16, '#4B5563', false);
       doc.addImage(renderedContact.dataUrl, 'PNG', margin + 6, margin + 20, renderedContact.widthMm * 0.4, renderedContact.heightMm * 0.4);
     } else {
       doc.text(contactText, margin + 6, margin + 24);
@@ -145,14 +143,13 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
     doc.text(legalText, margin + 6, margin + 30);
   }
 
-  // Right side of Header: Logo or Store Initial Emblem (≥ 96px in print)
+  // Right side of Header: Logo or Store Initial Emblem
   const emblemLetter = storeName.charAt(0).toUpperCase() || 'M';
   const logoBoxSize = 36;
   if (settings.logo) {
     try {
       doc.addImage(settings.logo, 'JPEG', pageWidth - margin - logoBoxSize - 3, margin + 3, logoBoxSize, logoBoxSize);
     } catch {
-      // fallback emblem
       drawEmblem(doc, pageWidth - margin - logoBoxSize - 3, margin + 3, emblemLetter);
     }
   } else {
@@ -162,15 +159,15 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
   // 3. Document Details Strip (Bon Number, Date, Mode)
   let currentY = margin + 44;
 
-  doc.setFillColor(250, 247, 237); // Light gold tint
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, currentY, contentWidth, 18, 1.5, 1.5, 'F');
-  doc.setDrawColor(220, 200, 150);
+  doc.setDrawColor(229, 231, 235);
   doc.setLineWidth(0.3);
   doc.roundedRect(margin, currentY, contentWidth, 18, 1.5, 1.5, 'S');
 
   // Bon Number
   const isProvisionalBon = sale.bonNumber?.startsWith('G-L-');
-  doc.setTextColor(170, 124, 17);
+  doc.setTextColor(17, 24, 39);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.text(
@@ -180,7 +177,7 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
   );
 
   // Date
-  doc.setTextColor(60, 60, 65);
+  doc.setTextColor(75, 85, 99);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.text(`Date d'émission : ${sale.date}`, margin + 5, currentY + 14);
@@ -200,20 +197,20 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
 
   // 4. Client Information Box
   currentY += 23;
-  doc.setFillColor(245, 245, 248);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, currentY, contentWidth, 18, 1.5, 1.5, 'F');
-  doc.setDrawColor(220, 220, 225);
+  doc.setDrawColor(229, 231, 235);
   doc.roundedRect(margin, currentY, contentWidth, 18, 1.5, 1.5, 'S');
 
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(30, 30, 35);
+  doc.setTextColor(17, 24, 39);
   doc.setFontSize(9);
   doc.text('CLIENT :', margin + 5, currentY + 6);
 
   // Customer name
   const custName = sale.customerName || 'Client Comptoir';
   if (containsArabic(custName)) {
-    const rendered = renderArabicTextToDataUrl(custName, 20, '#1E1E24', true);
+    const rendered = renderArabicTextToDataUrl(custName, 20, '#111827', true);
     doc.addImage(rendered.dataUrl, 'PNG', margin + 25, currentY + 1, rendered.widthMm * 0.6, rendered.heightMm * 0.6);
   } else {
     doc.setFont('helvetica', 'bold');
@@ -221,7 +218,7 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
   }
 
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(90, 90, 95);
+  doc.setTextColor(75, 85, 99);
   doc.setFontSize(8.5);
   if (sale.customerPhone) {
     doc.text(`Téléphone : ${sale.customerPhone}`, margin + 5, currentY + 13);
@@ -253,8 +250,8 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
     body: tableRows,
     theme: 'grid',
     headStyles: {
-      fillColor: [30, 30, 36],
-      textColor: [212, 175, 55],
+      fillColor: [243, 244, 246],
+      textColor: [17, 24, 39],
       fontStyle: 'bold',
       fontSize: 8.5,
       halign: 'left',
@@ -270,12 +267,12 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
     styles: {
       fontSize: 8,
       cellPadding: 2.5,
-      textColor: [40, 40, 45],
-      lineColor: [225, 225, 230],
+      textColor: [31, 41, 55],
+      lineColor: [229, 231, 235],
       lineWidth: 0.2,
     },
     alternateRowStyles: {
-      fillColor: [250, 250, 252],
+      fillColor: [255, 255, 255],
     },
   });
 
@@ -479,7 +476,7 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
 }
 
 /**
- * Generate a separate Luxury A4 Warranty Certificate PDF
+ * Generate a separate Luxury A4 Warranty Certificate PDF (Ink Saver / Pure White)
  */
 export async function generateWarrantyPDF(
   sale: Sale,
@@ -498,38 +495,38 @@ export async function generateWarrantyPDF(
   const margin = 12;
   const contentWidth = pageWidth - margin * 2;
 
-  // 1. Double Gold Border
-  doc.setDrawColor(212, 175, 55);
-  doc.setLineWidth(1.2);
-  doc.rect(margin - 4, margin - 4, contentWidth + 8, pageHeight - margin * 2 + 8);
-
-  doc.setDrawColor(226, 186, 84);
+  // 1. Thin Grey Outer Border (Ink Saver)
+  doc.setDrawColor(229, 231, 235); // #E5E7EB
   doc.setLineWidth(0.4);
-  doc.rect(margin - 2, margin - 2, contentWidth + 4, pageHeight - margin * 2 + 4);
+  doc.rect(margin, margin, contentWidth, pageHeight - margin * 2);
 
-  // 2. Header Top Bar
-  doc.setFillColor(30, 30, 36);
+  // 2. Header Top Bar (Light Tint / Pure White)
+  doc.setFillColor(249, 250, 251); // #F9FAFB
   doc.roundedRect(margin, margin, contentWidth, 38, 2, 2, 'F');
+  doc.setDrawColor(229, 231, 235);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(margin, margin, contentWidth, 38, 2, 2, 'S');
 
-  // Gold accent line under header
-  doc.setFillColor(212, 175, 55);
-  doc.rect(margin, margin + 38, contentWidth, 1.5, 'F');
+  // Separator line under header
+  doc.setDrawColor(209, 213, 219); // #D1D5DB
+  doc.setLineWidth(0.3);
+  doc.line(margin, margin + 38, margin + contentWidth, margin + 38);
 
   // Store Brand / Name
   const fallbackStoreName = settings.language === 'ar' ? 'متجري' : 'Mon Magasin';
   const storeName = settings.storeName?.trim() || fallbackStoreName;
   if (containsArabic(storeName)) {
-    const rendered = renderArabicTextToDataUrl(storeName, 30, '#D4AF37', true);
+    const rendered = renderArabicTextToDataUrl(storeName, 30, '#111827', true);
     doc.addImage(rendered.dataUrl, 'PNG', margin + 6, margin + 4, rendered.widthMm * 0.72, rendered.heightMm * 0.72);
   } else {
-    doc.setTextColor(212, 175, 55);
+    doc.setTextColor(17, 24, 39);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(18);
     doc.text(storeName.toUpperCase(), margin + 6, margin + 12);
   }
 
   // Store Subtitle & Details
-  doc.setTextColor(200, 200, 205);
+  doc.setTextColor(75, 85, 99);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   const contactParts: string[] = [];
@@ -538,7 +535,7 @@ export async function generateWarrantyPDF(
   const contactText = contactParts.join('  |  ');
   if (contactText) {
     if (containsArabic(contactText)) {
-      const renderedContact = renderArabicTextToDataUrl(contactText, 16, '#C8C8CD', false);
+      const renderedContact = renderArabicTextToDataUrl(contactText, 16, '#4B5563', false);
       doc.addImage(renderedContact.dataUrl, 'PNG', margin + 6, margin + 20, renderedContact.widthMm * 0.4, renderedContact.heightMm * 0.4);
     } else {
       doc.text(contactText, margin + 6, margin + 24);
@@ -550,7 +547,7 @@ export async function generateWarrantyPDF(
     doc.text(legalText, margin + 6, margin + 30);
   }
 
-  // Right side of Header: Logo or Store Emblem (≥ 96px in print)
+  // Right side of Header: Logo or Store Emblem
   const emblemLetter = storeName.charAt(0).toUpperCase() || 'M';
   const logoBoxSize = 36;
   if (settings.logo) {
@@ -565,79 +562,79 @@ export async function generateWarrantyPDF(
 
   // 3. Document Title Banner
   let currentY = margin + 44;
-  doc.setFillColor(252, 250, 242);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, currentY, contentWidth, 18, 1.5, 1.5, 'F');
-  doc.setDrawColor(212, 175, 55);
-  doc.setLineWidth(0.6);
+  doc.setDrawColor(229, 231, 235);
+  doc.setLineWidth(0.4);
   doc.roundedRect(margin, currentY, contentWidth, 18, 1.5, 1.5, 'S');
 
-  doc.setTextColor(30, 30, 36);
+  doc.setTextColor(17, 24, 39);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.text('CERTIFICAT DE GARANTIE COMMERCIALE', margin + 6, currentY + 8);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.setTextColor(100, 100, 105);
+  doc.setTextColor(107, 114, 128);
   doc.text('DOCUMENT OFFICIEL DE SERVICE APRÈS-VENTE (SAV)', margin + 6, currentY + 14);
 
   // Right side of Banner: Bon Number & Date
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.setTextColor(212, 175, 55);
+  doc.setTextColor(17, 24, 39);
   doc.text(`Réf Bon : ${sale.bonNumber}`, pageWidth - margin - 6, currentY + 8, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.setTextColor(70, 70, 75);
+  doc.setTextColor(75, 85, 99);
   doc.text(`Date d'émission : ${sale.date}`, pageWidth - margin - 6, currentY + 14, { align: 'right' });
 
   // 4. Client & Dates Information Box
   currentY += 22;
-  doc.setFillColor(248, 248, 250);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, currentY, contentWidth, 22, 1.5, 1.5, 'F');
-  doc.setDrawColor(220, 220, 225);
+  doc.setDrawColor(229, 231, 235);
   doc.setLineWidth(0.3);
   doc.roundedRect(margin, currentY, contentWidth, 22, 1.5, 1.5, 'S');
 
   // Customer block
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(30, 30, 35);
+  doc.setTextColor(17, 24, 39);
   doc.setFontSize(9);
   doc.text('BÉNÉFICIAIRE DE LA GARANTIE :', margin + 6, currentY + 6);
 
   const custName = sale.customerName || 'Client Comptoir';
   if (containsArabic(custName)) {
-    const rendered = renderArabicTextToDataUrl(custName, 20, '#1E1E24', true);
+    const rendered = renderArabicTextToDataUrl(custName, 20, '#111827', true);
     doc.addImage(rendered.dataUrl, 'PNG', margin + 6, currentY + 8, rendered.widthMm * 0.5, rendered.heightMm * 0.5);
   } else {
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(212, 175, 55);
+    doc.setTextColor(17, 24, 39);
     doc.text(custName, margin + 6, currentY + 13);
   }
 
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(90, 90, 95);
+  doc.setTextColor(75, 85, 99);
   doc.setFontSize(8);
   doc.text(`Tél : ${sale.customerPhone || 'Non renseigné'}`, margin + 6, currentY + 18);
 
-  // Warranty duration & validity dates on the right (clamped month calculation - Partie 1 #7)
+  // Warranty duration & validity dates on the right
   const months = Math.max(1, sale.warrantyMonths || 12);
   const endStr = addMonthsClamped(sale.date, months);
 
   const colRightX = pageWidth - margin - 75;
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(30, 30, 35);
+  doc.setTextColor(17, 24, 39);
   doc.setFontSize(9);
   doc.text('DURÉE & PÉRIODE DE VALIDITÉ :', colRightX, currentY + 6);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
-  doc.setTextColor(22, 130, 60);
+  doc.setTextColor(22, 101, 52);
   doc.text(`Durée accordée : ${months} MOIS`, colRightX, currentY + 12);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.setTextColor(70, 70, 75);
+  doc.setTextColor(75, 85, 99);
   doc.text(`Du ${sale.date} au ${endStr} inclus`, colRightX, currentY + 18);
 
   // 5. Covered Items Table
@@ -662,10 +659,10 @@ export async function generateWarrantyPDF(
     body: tableRows,
     theme: 'grid',
     headStyles: {
-      fillColor: [30, 30, 36],
-      textColor: [212, 175, 55],
+      fillColor: [243, 244, 246],
+      textColor: [17, 24, 39],
       fontStyle: 'bold',
-      fontSize: 8,
+      fontSize: 8.5,
       halign: 'left',
     },
     columnStyles: {
@@ -679,12 +676,12 @@ export async function generateWarrantyPDF(
     styles: {
       fontSize: 8,
       cellPadding: 2.5,
-      textColor: [40, 40, 45],
-      lineColor: [225, 225, 230],
+      textColor: [31, 41, 55],
+      lineColor: [229, 231, 235],
       lineWidth: 0.2,
     },
     alternateRowStyles: {
-      fillColor: [250, 250, 252],
+      fillColor: [255, 255, 255],
     },
   });
 
@@ -692,19 +689,19 @@ export async function generateWarrantyPDF(
   currentY = autoTableDoc.lastAutoTable.finalY + 6;
 
   // 6. Warranty Terms & Conditions Box
-  doc.setFillColor(252, 250, 242);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, currentY, contentWidth, 58, 1.5, 1.5, 'F');
-  doc.setDrawColor(226, 186, 84);
-  doc.setLineWidth(0.4);
+  doc.setDrawColor(209, 213, 219);
+  doc.setLineWidth(0.3);
   doc.roundedRect(margin, currentY, contentWidth, 58, 1.5, 1.5, 'S');
 
-  doc.setTextColor(170, 124, 17);
+  doc.setTextColor(17, 24, 39);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.text('CONDITIONS GÉNÉRALES DE GARANTIE COMMERCIALE :', margin + 6, currentY + 6);
 
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(50, 50, 55);
+  doc.setTextColor(55, 65, 81);
   doc.setFontSize(7.3);
 
   let condY = currentY + 12;
@@ -722,10 +719,10 @@ export async function generateWarrantyPDF(
   condY += 5.5;
 
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(190, 30, 30);
+  doc.setTextColor(220, 38, 38);
   doc.text(`2. Exclusions formelles et irrévocables : Ne sont JAMAIS couverts par cette garantie :`, margin + 6, condY);
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(50, 50, 55);
+  doc.setTextColor(55, 65, 81);
   condY += 4.5;
   doc.text(
     `   • Chute, écrasement, pression anormale, écran brisé, tactile fissuré, dos en verre cassé ou châssis déformé.`,
@@ -753,10 +750,10 @@ export async function generateWarrantyPDF(
   condY += 5.5;
 
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(30, 30, 35);
+  doc.setTextColor(17, 24, 39);
   doc.text(`3. Modalités d'application du SAV :`, margin + 6, condY);
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(50, 50, 55);
+  doc.setTextColor(55, 65, 81);
   condY += 4.5;
   doc.text(
     `   • La présentation conjointe de ce certificat original et du bon d'achat correspondant (${sale.bonNumber}) est OBLIGATOIRE.`,
@@ -775,12 +772,12 @@ export async function generateWarrantyPDF(
   const sigBoxWidth = (contentWidth - 10) / 2;
 
   // Signature Client
-  doc.setDrawColor(210, 210, 215);
+  doc.setDrawColor(209, 213, 219);
   doc.setLineWidth(0.3);
   doc.rect(margin, currentY, sigBoxWidth, 24);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.setTextColor(80, 80, 85);
+  doc.setTextColor(75, 85, 99);
   doc.text('Signature du Client (Mention "Lu et approuvé")', margin + 4, currentY + 5);
 
   // Cachet & Signature Magasin
@@ -788,11 +785,11 @@ export async function generateWarrantyPDF(
   doc.text('Cachet Officiel & Signature du Magasin', margin + sigBoxWidth + 14, currentY + 5);
 
   // 8. Footer Band
-  doc.setFillColor(30, 30, 36);
+  doc.setFillColor(243, 244, 246);
   doc.rect(margin, pageHeight - margin - 8, contentWidth, 8, 'F');
   const rawBrand = settings.storeName?.trim() || 'GOLDEN SHOP';
   const cleanBrand = rawBrand.replace(/[\u0600-\u06FF]/g, '').trim() || 'GOLDEN SHOP';
-  doc.setTextColor(212, 175, 55);
+  doc.setTextColor(31, 41, 55);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.text(
@@ -801,7 +798,7 @@ export async function generateWarrantyPDF(
     pageHeight - margin - 2.8
   );
 
-  const arabicWarranty = renderArabicTextToDataUrl('وثيقة الضمان الرسمي', 20, '#D4AF37', true);
+  const arabicWarranty = renderArabicTextToDataUrl('وثيقة الضمان الرسمي', 20, '#111827', true);
   if (arabicWarranty.dataUrl) {
     const imgW = arabicWarranty.widthMm * 0.45;
     const imgH = arabicWarranty.heightMm * 0.45;
@@ -842,23 +839,22 @@ export async function generateWarrantyPDF(
 }
 
 /**
- * Helper to draw a decorative Gold Emblem with the store's initial letter if no custom logo is uploaded
+ * Helper to draw a clean grey Emblem with the store's initial letter if no custom logo is uploaded (Ink Saver)
  */
 function drawEmblem(doc: jsPDF, x: number, y: number, letter: string = 'M'): void {
-  doc.setDrawColor(212, 175, 55);
-  doc.setLineWidth(1.2);
-  doc.circle(x + 16, y + 16, 14);
+  doc.setDrawColor(156, 163, 175); // #9CA3AF
   doc.setLineWidth(0.4);
+  doc.circle(x + 16, y + 16, 14);
+  doc.setLineWidth(0.2);
   doc.circle(x + 16, y + 16, 12);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
-  doc.setTextColor(212, 175, 55);
+  doc.setTextColor(31, 41, 55);
   doc.text(letter, x + 13.5, y + 21);
 }
 
 /**
- * Generate Customer Statement (Relevé de Compte Client) PDF
- * Displays chronological ledger of Bons (Debit), Payments (Credit) and running balance.
+ * Generate Customer Statement (Relevé de Compte Client) PDF (Ink Saver / Pure White)
  */
 export async function generateCustomerStatementPDF(
   customer: Customer,
@@ -879,38 +875,38 @@ export async function generateCustomerStatementPDF(
   const margin = 12;
   const contentWidth = pageWidth - margin * 2;
 
-  // 1. Double Gold Border
-  doc.setDrawColor(212, 175, 55);
-  doc.setLineWidth(1.2);
-  doc.rect(margin - 4, margin - 4, contentWidth + 8, pageHeight - margin * 2 + 8);
-
-  doc.setDrawColor(226, 186, 84);
+  // 1. Thin Grey Outer Border
+  doc.setDrawColor(229, 231, 235);
   doc.setLineWidth(0.4);
-  doc.rect(margin - 2, margin - 2, contentWidth + 4, pageHeight - margin * 2 + 4);
+  doc.rect(margin, margin, contentWidth, pageHeight - margin * 2);
 
   // 2. Header Top Bar
-  doc.setFillColor(30, 30, 36);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, margin, contentWidth, 38, 2, 2, 'F');
+  doc.setDrawColor(229, 231, 235);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(margin, margin, contentWidth, 38, 2, 2, 'S');
 
-  // Gold accent line under header
-  doc.setFillColor(212, 175, 55);
-  doc.rect(margin, margin + 38, contentWidth, 1.5, 'F');
+  // Separator
+  doc.setDrawColor(209, 213, 219);
+  doc.setLineWidth(0.3);
+  doc.line(margin, margin + 38, margin + contentWidth, margin + 38);
 
   // Store Brand / Name
   const fallbackStoreName = settings.language === 'ar' ? 'متجري' : 'Mon Magasin';
   const storeName = settings.storeName?.trim() || fallbackStoreName;
   if (containsArabic(storeName)) {
-    const rendered = renderArabicTextToDataUrl(storeName, 30, '#D4AF37', true);
+    const rendered = renderArabicTextToDataUrl(storeName, 30, '#111827', true);
     doc.addImage(rendered.dataUrl, 'PNG', margin + 6, margin + 4, rendered.widthMm * 0.72, rendered.heightMm * 0.72);
   } else {
-    doc.setTextColor(212, 175, 55);
+    doc.setTextColor(17, 24, 39);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(18);
     doc.text(storeName.toUpperCase(), margin + 6, margin + 12);
   }
 
   // Store Subtitle & Details
-  doc.setTextColor(200, 200, 205);
+  doc.setTextColor(75, 85, 99);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   const contactParts: string[] = [];
@@ -919,7 +915,7 @@ export async function generateCustomerStatementPDF(
   const contactText = contactParts.join('  |  ');
   if (contactText) {
     if (containsArabic(contactText)) {
-      const renderedContact = renderArabicTextToDataUrl(contactText, 16, '#C8C8CD', false);
+      const renderedContact = renderArabicTextToDataUrl(contactText, 16, '#4B5563', false);
       doc.addImage(renderedContact.dataUrl, 'PNG', margin + 6, margin + 20, renderedContact.widthMm * 0.4, renderedContact.heightMm * 0.4);
     } else {
       doc.text(contactText, margin + 6, margin + 24);
@@ -931,7 +927,7 @@ export async function generateCustomerStatementPDF(
     doc.text(legalText, margin + 6, margin + 30);
   }
 
-  // Right side of Header: Logo or Store Emblem (≥ 96px in print)
+  // Logo / Emblem
   const emblemLetter = storeName.charAt(0).toUpperCase() || 'M';
   const logoBoxSize = 36;
   if (settings.logo) {
@@ -946,79 +942,78 @@ export async function generateCustomerStatementPDF(
 
   // 3. Document Title Banner
   let currentY = margin + 44;
-  doc.setFillColor(252, 250, 242);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, currentY, contentWidth, 18, 1.5, 1.5, 'F');
-  doc.setDrawColor(212, 175, 55);
-  doc.setLineWidth(0.6);
+  doc.setDrawColor(229, 231, 235);
+  doc.setLineWidth(0.4);
   doc.roundedRect(margin, currentY, contentWidth, 18, 1.5, 1.5, 'S');
 
-  doc.setTextColor(30, 30, 36);
+  doc.setTextColor(17, 24, 39);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.text('RELEVÉ DE COMPTE CLIENT & ÉCHÉANCES', margin + 6, currentY + 8);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.setTextColor(100, 100, 105);
+  doc.setTextColor(107, 114, 128);
   doc.text('HISTORIQUE DES ACHATS, RÈGLEMENTS ET SITUATION DU SOLDE', margin + 6, currentY + 14);
 
-  // Right side of Title Banner: Today's date
+  // Date
   const todayStr = getMoroccoDateString();
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
-  doc.setTextColor(212, 175, 55);
+  doc.setTextColor(17, 24, 39);
   doc.text(`Date d'édition : ${todayStr}`, pageWidth - margin - 6, currentY + 8, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.setTextColor(70, 70, 75);
+  doc.setTextColor(75, 85, 99);
   doc.text('Document officiel certifié', pageWidth - margin - 6, currentY + 14, { align: 'right' });
 
   // 4. Customer Information & Account Status Box
   currentY += 22;
-  doc.setFillColor(248, 248, 250);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, currentY, contentWidth, 24, 1.5, 1.5, 'F');
-  doc.setDrawColor(220, 220, 225);
+  doc.setDrawColor(229, 231, 235);
   doc.setLineWidth(0.3);
   doc.roundedRect(margin, currentY, contentWidth, 24, 1.5, 1.5, 'S');
 
-  // Customer Details (Left)
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(30, 30, 35);
+  doc.setTextColor(17, 24, 39);
   doc.setFontSize(9);
   doc.text('IDENTIFICATION DU CLIENT :', margin + 6, currentY + 6);
 
   const customerName = customer.name || 'Client Comptoir';
   if (containsArabic(customerName)) {
-    const rendered = renderArabicTextToDataUrl(customerName, 20, '#1E1E24', true);
+    const rendered = renderArabicTextToDataUrl(customerName, 20, '#111827', true);
     doc.addImage(rendered.dataUrl, 'PNG', margin + 6, currentY + 8, rendered.widthMm * 0.45, rendered.heightMm * 0.45);
   } else {
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(212, 175, 55);
+    doc.setTextColor(17, 24, 39);
     doc.text(customerName.toUpperCase(), margin + 6, currentY + 12);
   }
 
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(90, 90, 95);
+  doc.setTextColor(75, 85, 99);
   doc.setFontSize(8);
   const typeLabel = customer.customerType === 'wholesale' ? 'Client Grossiste' : 'Client Détaillant';
   doc.text(`Type : ${typeLabel}   |   Tél : ${customer.phone || 'N/A'}${customer.CIN ? `   |   CIN : ${customer.CIN}` : ''}`, margin + 6, currentY + 19);
 
-  // Credit Balance & Ceiling (Right)
+  // Credit Balance & Ceiling
   const colRightX = pageWidth - margin - 80;
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(30, 30, 35);
+  doc.setTextColor(17, 24, 39);
   doc.setFontSize(9);
   doc.text('SOLDE DU COMPTE :', colRightX, currentY + 6);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   const hasDebt = (customer.totalCredit || 0) > 0;
-  doc.setTextColor(hasDebt ? 200 : 22, hasDebt ? 40 : 130, hasDebt ? 40 : 60);
+  doc.setTextColor(hasDebt ? 220 : 22, hasDebt ? 38 : 101, hasDebt ? 38 : 52);
   doc.text(`Reste dû : ${(customer.totalCredit || 0).toLocaleString('fr-FR')} DH`, colRightX, currentY + 12);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.setTextColor(90, 90, 95);
+  doc.setTextColor(75, 85, 99);
   const ceilingText = customer.creditLimit ? `Plafond : ${customer.creditLimit.toLocaleString('fr-FR')} DH` : 'Plafond : Non limité';
   doc.text(ceilingText, colRightX, currentY + 19);
 
@@ -1034,7 +1029,6 @@ export async function generateCustomerStatementPDF(
 
   const events: LedgerEvent[] = [];
 
-  // Add Sales (Debit) using getNetTotal(s) (L3)
   for (const s of sales) {
     if (s.status === 'returned') continue;
     events.push({
@@ -1047,7 +1041,6 @@ export async function generateCustomerStatementPDF(
     });
   }
 
-  // Add Payments (Credit)
   for (const p of payments) {
     if (p.status === 'cancelled') continue;
     events.push({
@@ -1060,7 +1053,6 @@ export async function generateCustomerStatementPDF(
     });
   }
 
-  // Sort chronological
   events.sort((a, b) => a.date.localeCompare(b.date));
 
   let runningBalance = 0;
@@ -1086,8 +1078,8 @@ export async function generateCustomerStatementPDF(
     body: tableRows.length > 0 ? tableRows : [['-', 'Aucune opération', 'Aucun mouvement enregistré', '-', '-', '-', '0 DH']],
     theme: 'grid',
     headStyles: {
-      fillColor: [30, 30, 36],
-      textColor: [212, 175, 55],
+      fillColor: [243, 244, 246],
+      textColor: [17, 24, 39],
       fontStyle: 'bold',
       fontSize: 8,
       halign: 'left',
@@ -1097,19 +1089,19 @@ export async function generateCustomerStatementPDF(
       1: { cellWidth: 25, font: 'courier', fontStyle: 'bold' },
       2: { cellWidth: 50 },
       3: { cellWidth: 22, halign: 'center' },
-      4: { cellWidth: 23, halign: 'right', textColor: [180, 40, 40] },
-      5: { cellWidth: 23, halign: 'right', textColor: [20, 130, 50] },
+      4: { cellWidth: 23, halign: 'right', textColor: [220, 38, 38] },
+      5: { cellWidth: 23, halign: 'right', textColor: [22, 101, 52] },
       6: { cellWidth: 23, halign: 'right', fontStyle: 'bold' },
     },
     styles: {
       fontSize: 7.5,
       cellPadding: 2.2,
-      textColor: [40, 40, 45],
-      lineColor: [225, 225, 230],
+      textColor: [31, 41, 55],
+      lineColor: [229, 231, 235],
       lineWidth: 0.2,
     },
     alternateRowStyles: {
-      fillColor: [250, 250, 252],
+      fillColor: [255, 255, 255],
     },
   });
 
@@ -1124,15 +1116,15 @@ export async function generateCustomerStatementPDF(
   const totalsBoxWidth = 85;
   const totalsBoxX = pageWidth - margin - totalsBoxWidth;
 
-  doc.setFillColor(248, 248, 250);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(totalsBoxX, currentY, totalsBoxWidth, 26, 1.5, 1.5, 'F');
-  doc.setDrawColor(220, 220, 225);
+  doc.setDrawColor(229, 231, 235);
   doc.setLineWidth(0.3);
   doc.roundedRect(totalsBoxX, currentY, totalsBoxWidth, 26, 1.5, 1.5, 'S');
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.setTextColor(80, 80, 85);
+  doc.setTextColor(75, 85, 99);
   doc.text('Total Facturé (Débit) :', totalsBoxX + 4, currentY + 6);
   doc.setFont('helvetica', 'bold');
   doc.text(`${totalDebit.toLocaleString('fr-FR')} DH`, totalsBoxX + totalsBoxWidth - 4, currentY + 6, { align: 'right' });
@@ -1140,15 +1132,15 @@ export async function generateCustomerStatementPDF(
   doc.setFont('helvetica', 'normal');
   doc.text('Total Encaissé (Crédit) :', totalsBoxX + 4, currentY + 12);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(22, 130, 60);
+  doc.setTextColor(22, 101, 52);
   doc.text(`${totalCredit.toLocaleString('fr-FR')} DH`, totalsBoxX + totalsBoxWidth - 4, currentY + 12, { align: 'right' });
 
-  doc.setDrawColor(210, 210, 215);
+  doc.setDrawColor(209, 213, 219);
   doc.line(totalsBoxX + 4, currentY + 15, totalsBoxX + totalsBoxWidth - 4, currentY + 15);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
-  doc.setTextColor(netDue > 0 ? 200 : 30, netDue > 0 ? 30 : 130, netDue > 0 ? 30 : 60);
+  doc.setTextColor(netDue > 0 ? 220 : 22, netDue > 0 ? 38 : 101, netDue > 0 ? 38 : 52);
   doc.text('NET RESTANT DÛ :', totalsBoxX + 4, currentY + 22);
   doc.text(`${netDue.toLocaleString('fr-FR')} DH`, totalsBoxX + totalsBoxWidth - 4, currentY + 22, { align: 'right' });
 
@@ -1156,23 +1148,23 @@ export async function generateCustomerStatementPDF(
   currentY += 32;
   const sigBoxWidth = (contentWidth - 10) / 2;
 
-  doc.setDrawColor(210, 210, 215);
+  doc.setDrawColor(209, 213, 219);
   doc.setLineWidth(0.3);
   doc.rect(margin, currentY, sigBoxWidth, 22);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.setTextColor(80, 80, 85);
+  doc.setTextColor(75, 85, 99);
   doc.text('Signature du Client (Accusé de réception)', margin + 4, currentY + 5);
 
   doc.rect(margin + sigBoxWidth + 10, currentY, sigBoxWidth, 22);
   doc.text('Cachet & Signature du Magasin', margin + sigBoxWidth + 14, currentY + 5);
 
   // 8. Footer Band
-  doc.setFillColor(30, 30, 36);
+  doc.setFillColor(243, 244, 246);
   doc.rect(margin, pageHeight - margin - 8, contentWidth, 8, 'F');
   const rawBrand = settings.storeName?.trim() || 'GOLDEN SHOP';
   const cleanBrand = rawBrand.replace(/[\u0600-\u06FF]/g, '').trim() || 'GOLDEN SHOP';
-  doc.setTextColor(212, 175, 55);
+  doc.setTextColor(31, 41, 55);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.text(
@@ -1181,7 +1173,7 @@ export async function generateCustomerStatementPDF(
     pageHeight - margin - 2.8
   );
 
-  const arabicStatement = renderArabicTextToDataUrl('كشف الحساب المالي للزبون', 20, '#D4AF37', true);
+  const arabicStatement = renderArabicTextToDataUrl('كشف الحساب المالي للزبون', 20, '#111827', true);
   if (arabicStatement.dataUrl) {
     const imgW = arabicStatement.widthMm * 0.45;
     const imgH = arabicStatement.heightMm * 0.45;
@@ -1222,7 +1214,7 @@ export async function generateCustomerStatementPDF(
 }
 
 /**
- * Generate a luxury printed Bon de Dépôt (Repair Intake Receipt)
+ * Generate printed Bon de Dépôt (Repair Intake Receipt) - Ink Saver / Pure White
  */
 export async function generateRepairDepositPDF(
   repair: RepairOrder,
@@ -1241,37 +1233,33 @@ export async function generateRepairDepositPDF(
   const margin = 12;
   const contentWidth = pageWidth - margin * 2;
 
-  // 1. Double Border
-  doc.setDrawColor(212, 175, 55); // #D4AF37
-  doc.setLineWidth(1.2);
-  doc.rect(margin - 4, margin - 4, contentWidth + 8, pageHeight - margin * 2 + 8);
-
-  doc.setDrawColor(226, 186, 84);
+  // 1. Thin Grey Outer Border
+  doc.setDrawColor(229, 231, 235);
   doc.setLineWidth(0.4);
-  doc.rect(margin - 2, margin - 2, contentWidth + 4, pageHeight - margin * 2 + 4);
+  doc.rect(margin, margin, contentWidth, pageHeight - margin * 2);
 
   // 2. Header Top Bar
-  doc.setFillColor(21, 21, 28);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, margin, contentWidth, 38, 2, 2, 'F');
-
-  doc.setFillColor(212, 175, 55);
-  doc.rect(margin, margin + 38, contentWidth, 1.5, 'F');
+  doc.setDrawColor(229, 231, 235);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(margin, margin, contentWidth, 38, 2, 2, 'S');
 
   // Brand Name
   const fallbackStoreName = settings.language === 'ar' ? 'متجري' : 'Mon Magasin';
   const storeName = settings.storeName?.trim() || fallbackStoreName;
   if (containsArabic(storeName)) {
-    const rendered = renderArabicTextToDataUrl(storeName, 30, '#D4AF37', true);
+    const rendered = renderArabicTextToDataUrl(storeName, 30, '#111827', true);
     doc.addImage(rendered.dataUrl, 'PNG', margin + 6, margin + 4, rendered.widthMm * 0.72, rendered.heightMm * 0.72);
   } else {
-    doc.setTextColor(212, 175, 55);
+    doc.setTextColor(17, 24, 39);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(18);
     doc.text(storeName.toUpperCase(), margin + 6, margin + 12);
   }
 
   // Subtitle / Phone / ICE / RC
-  doc.setTextColor(210, 210, 218);
+  doc.setTextColor(75, 85, 99);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   const sub = settings.storeSubtitle?.trim() || 'Atelier de Réparation Smartphone & Électronique';
@@ -1290,21 +1278,19 @@ export async function generateRepairDepositPDF(
     try {
       const logoX = pageWidth - margin - logoBoxSize - 4;
       const logoY = margin + 1;
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(logoX, logoY, logoBoxSize, logoBoxSize, 2, 2, 'F');
       doc.addImage(settings.logo, 'PNG', logoX + 1.5, logoY + 1.5, logoBoxSize - 3, logoBoxSize - 3);
     } catch {}
   }
 
   // 3. Receipt Title Banner
   const titleY = margin + 44;
-  doc.setFillColor(245, 245, 250);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, titleY, contentWidth, 12, 1.5, 1.5, 'F');
-  doc.setDrawColor(212, 175, 55);
-  doc.setLineWidth(0.6);
-  doc.roundedRect(margin, titleY, contentWidth, 12, 1.5, 1.5, 'D');
+  doc.setDrawColor(229, 231, 235);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(margin, titleY, contentWidth, 12, 1.5, 1.5, 'S');
 
-  doc.setTextColor(20, 20, 30);
+  doc.setTextColor(17, 24, 39);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.text("BON DE DÉPÔT DE RÉPARATION (ATELIER)", margin + contentWidth / 2, titleY + 7.5, { align: 'center' });
@@ -1315,22 +1301,22 @@ export async function generateRepairDepositPDF(
     startY: infoY,
     margin: { left: margin, right: margin },
     theme: 'plain',
-    styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 2.5, textColor: [30, 30, 40] },
+    styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 2.5, textColor: [31, 41, 55] },
     body: [
       [
         {
           content: `Dossier N° :  ${repair.repairNumber}${repair.repairNumber?.startsWith('R-L-') ? ' (N° PROVISOIRE)' : ''}`,
-          styles: { fontStyle: 'bold', fontSize: 11, textColor: [180, 130, 20] },
+          styles: { fontStyle: 'bold', fontSize: 11, textColor: [17, 24, 39] },
         },
         { content: `Date de Dépôt :  ${repair.intakeDate}`, styles: { fontStyle: 'normal' } },
       ],
       [
         { content: `Client :  ${repair.customerName}`, styles: { fontStyle: 'bold' } },
-        { content: `Livraison prévue :  ${repair.expectedDeliveryDate || 'À convenir'}`, styles: { fontStyle: 'bold', textColor: [30, 100, 30] } },
+        { content: `Livraison prévue :  ${repair.expectedDeliveryDate || 'À convenir'}`, styles: { fontStyle: 'bold', textColor: [22, 101, 52] } },
       ],
       [
         { content: `Téléphone :  ${repair.customerPhone}`, styles: { fontStyle: 'normal' } },
-        { content: `État initial :  ${repair.conditionNotes || 'Appareil standard'}`, styles: { fontStyle: 'italic', textColor: [90, 90, 100] } },
+        { content: `État initial :  ${repair.conditionNotes || 'Appareil standard'}`, styles: { fontStyle: 'italic', textColor: [107, 114, 128] } },
       ],
     ],
   });
@@ -1358,15 +1344,15 @@ export async function generateRepairDepositPDF(
     ],
     theme: 'grid',
     headStyles: {
-      fillColor: [21, 21, 28],
-      textColor: [245, 215, 110],
+      fillColor: [243, 244, 246],
+      textColor: [17, 24, 39],
       fontStyle: 'bold',
       fontSize: 8.5,
       halign: 'center',
     },
     bodyStyles: {
       fontSize: 9,
-      textColor: [30, 30, 35],
+      textColor: [31, 41, 55],
       cellPadding: 4,
     },
     columnStyles: {
@@ -1380,7 +1366,6 @@ export async function generateRepairDepositPDF(
   // 6. Financial Summary Box + QR Code
   const financialY = ((doc as any).lastAutoTable?.finalY || tableStartY + 30) + 6;
 
-  // Generate QR Code data URL with live tracking link
   let qrDataUrl = '';
   try {
     const qrText = buildRepairTrackingUrl(repair, settings.storeName, settings.phone);
@@ -1389,12 +1374,12 @@ export async function generateRepairDepositPDF(
 
   const qrBoxSize = 34;
   if (qrDataUrl) {
-    doc.setDrawColor(212, 175, 55);
+    doc.setDrawColor(209, 213, 219);
     doc.setLineWidth(0.4);
-    doc.rect(margin + 4, financialY, qrBoxSize, qrBoxSize, 'D');
+    doc.rect(margin + 4, financialY, qrBoxSize, qrBoxSize, 'S');
     doc.addImage(qrDataUrl, 'PNG', margin + 5, financialY + 1, qrBoxSize - 2, qrBoxSize - 2);
     doc.setFontSize(7.5);
-    doc.setTextColor(100, 100, 110);
+    doc.setTextColor(107, 114, 128);
     doc.text("Scanner pour suivi", margin + 4 + qrBoxSize / 2, financialY + qrBoxSize + 4, { align: 'center' });
   }
 
@@ -1415,31 +1400,31 @@ export async function generateRepairDepositPDF(
       ],
       [
         { content: 'Acompte Versé (Avance) :' },
-        { content: `${repair.depositAmount.toLocaleString('fr-FR')} MAD`, styles: { halign: 'right', fontStyle: 'bold', textColor: [30, 130, 30] } },
+        { content: `${repair.depositAmount.toLocaleString('fr-FR')} MAD`, styles: { halign: 'right', fontStyle: 'bold', textColor: [22, 101, 52] } },
       ],
       [
         { content: 'Reste à Payer (À la livraison) :', styles: { fontStyle: 'bold' } },
-        { content: `${repair.remainingAmount.toLocaleString('fr-FR')} MAD`, styles: { halign: 'right', fontStyle: 'bold', fontSize: 12, textColor: [180, 20, 20] } },
+        { content: `${repair.remainingAmount.toLocaleString('fr-FR')} MAD`, styles: { halign: 'right', fontStyle: 'bold', fontSize: 12, textColor: [220, 38, 38] } },
       ],
     ],
   });
 
   // 7. Terms & Conditions Box
   const termsY = financialY + qrBoxSize + 12;
-  doc.setFillColor(250, 250, 252);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, termsY, contentWidth, 30, 1.5, 1.5, 'F');
-  doc.setDrawColor(200, 200, 210);
+  doc.setDrawColor(229, 231, 235);
   doc.setLineWidth(0.3);
-  doc.roundedRect(margin, termsY, contentWidth, 30, 1.5, 1.5, 'D');
+  doc.roundedRect(margin, termsY, contentWidth, 30, 1.5, 1.5, 'S');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.setTextColor(140, 100, 20);
+  doc.setTextColor(17, 24, 39);
   doc.text("CONDITIONS GENERALES DE DEPOT & REPARATION / شروط المحل", margin + 4, termsY + 5.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
-  doc.setTextColor(80, 80, 90);
+  doc.setTextColor(75, 85, 99);
   doc.text("1. Sauvegarde des données : Le magasin décline toute responsabilité en cas de perte de données (photos, contacts, etc.).", margin + 4, termsY + 11);
   doc.text("2. Retrait de l'appareil : La présentation de ce bon de dépôt original est obligatoire pour récupérer le matériel.", margin + 4, termsY + 16);
   doc.text("3. Délai de garde : Tout appareil non réclamé dans un délai de 30 jours fera l'objet de frais de gardiennage.", margin + 4, termsY + 21);
@@ -1449,21 +1434,21 @@ export async function generateRepairDepositPDF(
   const sigY = termsY + 36;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.setTextColor(40, 40, 50);
+  doc.setTextColor(31, 41, 55);
 
   doc.text("Signature du Client", margin + 20, sigY);
   doc.text("Cachet & Signature de l'Atelier", pageWidth - margin - 50, sigY);
 
-  doc.setDrawColor(180, 180, 190);
+  doc.setDrawColor(209, 213, 219);
   doc.setLineWidth(0.3);
   doc.line(margin + 10, sigY + 18, margin + 60, sigY + 18);
   doc.line(pageWidth - margin - 65, sigY + 18, pageWidth - margin - 15, sigY + 18);
 
   // Footer bar
   doc.setFontSize(7.5);
-  doc.setTextColor(130, 130, 140);
+  doc.setTextColor(107, 114, 128);
   doc.text(
-    `Imprimé le ${new Date().toLocaleDateString('fr-FR')} à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}  —  Logiciel de Gestion PhoneStore Pro`,
+    `Imprimé le ${new Date().toLocaleDateString('fr-FR')} à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`,
     pageWidth / 2,
     pageHeight - margin - 3,
     { align: 'center' }
@@ -1496,7 +1481,7 @@ export async function generateRepairDepositPDF(
 }
 
 /**
- * Generate a luxury printed Bon de Livraison & Règlement (Delivery Receipt)
+ * Generate printed Bon de Livraison & Règlement (Delivery Receipt) - Ink Saver / Pure White
  */
 export async function generateRepairDeliveryPDF(
   repair: RepairOrder,
@@ -1515,30 +1500,27 @@ export async function generateRepairDeliveryPDF(
   const margin = 12;
   const contentWidth = pageWidth - margin * 2;
 
-  // Border
-  doc.setDrawColor(30, 140, 60);
-  doc.setLineWidth(1.2);
-  doc.rect(margin - 4, margin - 4, contentWidth + 8, pageHeight - margin * 2 + 8);
-
-  doc.setDrawColor(212, 175, 55);
+  // Thin Grey Border
+  doc.setDrawColor(229, 231, 235);
   doc.setLineWidth(0.4);
-  doc.rect(margin - 2, margin - 2, contentWidth + 4, pageHeight - margin * 2 + 4);
+  doc.rect(margin, margin, contentWidth, pageHeight - margin * 2);
 
   // Header Top Bar
-  doc.setFillColor(21, 21, 28);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, margin, contentWidth, 38, 2, 2, 'F');
-  doc.setFillColor(30, 140, 60);
-  doc.rect(margin, margin + 38, contentWidth, 1.5, 'F');
+  doc.setDrawColor(229, 231, 235);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(margin, margin, contentWidth, 38, 2, 2, 'S');
 
   // Brand Name
   const fallbackStoreName = settings.language === 'ar' ? 'متجري' : 'Mon Magasin';
   const storeName = settings.storeName?.trim() || fallbackStoreName;
-  doc.setTextColor(212, 175, 55);
+  doc.setTextColor(17, 24, 39);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
   doc.text(storeName.toUpperCase(), margin + 6, margin + 12);
 
-  doc.setTextColor(210, 210, 218);
+  doc.setTextColor(75, 85, 99);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.text(settings.storeSubtitle?.trim() || 'Atelier de Réparation Smartphone', margin + 6, margin + 19);
@@ -1555,21 +1537,19 @@ export async function generateRepairDeliveryPDF(
     try {
       const logoX = pageWidth - margin - logoBoxSize - 4;
       const logoY = margin + 1;
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(logoX, logoY, logoBoxSize, logoBoxSize, 2, 2, 'F');
       doc.addImage(settings.logo, 'PNG', logoX + 1.5, logoY + 1.5, logoBoxSize - 3, logoBoxSize - 3);
     } catch {}
   }
 
   // Title Banner
   const titleY = margin + 44;
-  doc.setFillColor(240, 253, 244);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, titleY, contentWidth, 12, 1.5, 1.5, 'F');
-  doc.setDrawColor(34, 197, 94);
-  doc.setLineWidth(0.6);
-  doc.roundedRect(margin, titleY, contentWidth, 12, 1.5, 1.5, 'D');
+  doc.setDrawColor(229, 231, 235);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(margin, titleY, contentWidth, 12, 1.5, 1.5, 'S');
 
-  doc.setTextColor(20, 83, 45);
+  doc.setTextColor(17, 24, 39);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.text("BON DE LIVRAISON ET DE RÈGLEMENT (ATELIER)", margin + contentWidth / 2, titleY + 7.5, { align: 'center' });
@@ -1582,22 +1562,22 @@ export async function generateRepairDeliveryPDF(
     startY: infoY,
     margin: { left: margin, right: margin },
     theme: 'plain',
-    styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 2.5, textColor: [30, 30, 40] },
+    styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 2.5, textColor: [31, 41, 55] },
     body: [
       [
         {
           content: `Dossier N° :  ${repair.repairNumber}${repair.repairNumber?.startsWith('R-L-') ? ' (N° PROVISOIRE)' : ''}`,
-          styles: { fontStyle: 'bold', fontSize: 11, textColor: [20, 100, 40] },
+          styles: { fontStyle: 'bold', fontSize: 11, textColor: [17, 24, 39] },
         },
         { content: `Date de Dépôt :  ${repair.intakeDate}`, styles: { fontStyle: 'normal' } },
       ],
       [
         { content: `Client :  ${repair.customerName}`, styles: { fontStyle: 'bold' } },
-        { content: `Date de Livraison :  ${deliveryDate}`, styles: { fontStyle: 'bold', textColor: [20, 120, 50] } },
+        { content: `Date de Livraison :  ${deliveryDate}`, styles: { fontStyle: 'bold', textColor: [22, 101, 52] } },
       ],
       [
         { content: `Téléphone :  ${repair.customerPhone}`, styles: { fontStyle: 'normal' } },
-        { content: `Statut :  Appareil Réparé et Livré`, styles: { fontStyle: 'bold', textColor: [20, 120, 50] } },
+        { content: `Statut :  Appareil Réparé et Livré`, styles: { fontStyle: 'bold', textColor: [22, 101, 52] } },
       ],
     ],
   });
@@ -1618,22 +1598,22 @@ export async function generateRepairDeliveryPDF(
     ],
     theme: 'grid',
     headStyles: {
-      fillColor: [20, 83, 45],
-      textColor: [255, 255, 255],
+      fillColor: [243, 244, 246],
+      textColor: [17, 24, 39],
       fontStyle: 'bold',
       fontSize: 8.5,
       halign: 'center',
     },
     bodyStyles: {
       fontSize: 9,
-      textColor: [30, 30, 35],
+      textColor: [31, 41, 55],
       cellPadding: 4,
     },
     columnStyles: {
       0: { fontStyle: 'bold', cellWidth: 45 },
       1: { halign: 'center', cellWidth: 40 },
       2: { cellWidth: 65 },
-      3: { halign: 'center', fontStyle: 'bold', textColor: [20, 120, 50], cellWidth: 36 },
+      3: { halign: 'center', fontStyle: 'bold', textColor: [22, 101, 52], cellWidth: 36 },
     },
   });
 
@@ -1659,18 +1639,22 @@ export async function generateRepairDeliveryPDF(
       ],
       [
         { content: 'Reste à Payer (Solde Clôturé) :', styles: { fontStyle: 'bold' } },
-        { content: '0,00 MAD (Soldé)', styles: { halign: 'right', fontStyle: 'bold', fontSize: 12, textColor: [20, 120, 50] } },
+        { content: '0,00 MAD (Soldé)', styles: { halign: 'right', fontStyle: 'bold', fontSize: 12, textColor: [22, 101, 52] } },
       ],
     ],
   });
 
   // Discharge statement
   const dischargeY = ((doc as any).lastAutoTable?.finalY || financialY + 30) + 12;
-  doc.setFillColor(248, 250, 252);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, dischargeY, contentWidth, 18, 1.5, 1.5, 'F');
+  doc.setDrawColor(229, 231, 235);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(margin, dischargeY, contentWidth, 18, 1.5, 1.5, 'S');
+
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.setTextColor(50, 50, 60);
+  doc.setTextColor(55, 65, 81);
   doc.text(
     "Le client reconnaît avoir reçu son appareil en parfait état de fonctionnement suite aux travaux convenus.",
     margin + 6,
@@ -1686,12 +1670,12 @@ export async function generateRepairDeliveryPDF(
   const sigY = dischargeY + 28;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.setTextColor(40, 40, 50);
+  doc.setTextColor(31, 41, 55);
 
   doc.text("Signature du Client", margin + 20, sigY);
   doc.text("Cachet & Signature de l'Atelier", pageWidth - margin - 50, sigY);
 
-  doc.setDrawColor(180, 180, 190);
+  doc.setDrawColor(209, 213, 219);
   doc.setLineWidth(0.3);
   doc.line(margin + 10, sigY + 18, margin + 60, sigY + 18);
   doc.line(pageWidth - margin - 65, sigY + 18, pageWidth - margin - 15, sigY + 18);
@@ -1723,8 +1707,7 @@ export async function generateRepairDeliveryPDF(
 }
 
 /**
- * Generate an official A4 Contrat d'Achat / Reprise de Téléphone d'Occasion (عقد شراء هاتف مستعمل رسمي)
- * Protects the shop owner legally by recording seller identity, CIN, IMEI, condition, CIN photo, and signed declaration.
+ * Generate A4 Contrat d'Achat / Reprise de Téléphone d'Occasion (Ink Saver / Pure White)
  */
 export async function generateTradeInContractPDF(
   product: Product,
@@ -1743,34 +1726,31 @@ export async function generateTradeInContractPDF(
   const margin = 12;
   const contentWidth = pageWidth - margin * 2;
 
-  // 1. Double Gold Border
-  doc.setDrawColor(212, 175, 55);
-  doc.setLineWidth(1.2);
-  doc.rect(margin - 4, margin - 4, contentWidth + 8, pageHeight - margin * 2 + 8);
-
-  doc.setDrawColor(226, 186, 84);
+  // 1. Thin Grey Outer Border
+  doc.setDrawColor(229, 231, 235);
   doc.setLineWidth(0.4);
-  doc.rect(margin - 2, margin - 2, contentWidth + 4, pageHeight - margin * 2 + 4);
+  doc.rect(margin, margin, contentWidth, pageHeight - margin * 2);
 
   // 2. Header Top Bar
-  doc.setFillColor(21, 21, 28);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, margin, contentWidth, 36, 2, 2, 'F');
-  doc.setFillColor(212, 175, 55);
-  doc.rect(margin, margin + 36, contentWidth, 1.5, 'F');
+  doc.setDrawColor(229, 231, 235);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(margin, margin, contentWidth, 36, 2, 2, 'S');
 
   const fallbackStoreName = settings.language === 'ar' ? 'متجري' : 'Mon Magasin';
   const storeName = settings.storeName?.trim() || fallbackStoreName;
   if (containsArabic(storeName)) {
-    const rendered = renderArabicTextToDataUrl(storeName, 28, '#D4AF37', true);
+    const rendered = renderArabicTextToDataUrl(storeName, 28, '#111827', true);
     doc.addImage(rendered.dataUrl, 'PNG', margin + 6, margin + 4, rendered.widthMm * 0.7, rendered.heightMm * 0.7);
   } else {
-    doc.setTextColor(212, 175, 55);
+    doc.setTextColor(17, 24, 39);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(17);
     doc.text(storeName.toUpperCase(), margin + 6, margin + 12);
   }
 
-  doc.setTextColor(210, 210, 218);
+  doc.setTextColor(75, 85, 99);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   const contactParts: string[] = [];
@@ -1782,22 +1762,22 @@ export async function generateTradeInContractPDF(
 
   // 3. Title Banner
   let currentY = margin + 42;
-  doc.setFillColor(252, 250, 242);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, currentY, contentWidth, 18, 1.5, 1.5, 'F');
-  doc.setDrawColor(212, 175, 55);
-  doc.setLineWidth(0.6);
+  doc.setDrawColor(229, 231, 235);
+  doc.setLineWidth(0.4);
   doc.roundedRect(margin, currentY, contentWidth, 18, 1.5, 1.5, 'S');
 
-  doc.setTextColor(25, 25, 32);
+  doc.setTextColor(17, 24, 39);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11.5);
   doc.text("CONTRAT D'ACHAT / REPRISE DE TÉLÉPHONE D'OCCASION", margin + 5, currentY + 7);
-  const arTitle = renderArabicTextToDataUrl('عقد التزام وبيع هاتف مستعمل (Reprise)', 22, '#9A6F0A', true);
+  const arTitle = renderArabicTextToDataUrl('عقد التزام وبيع هاتف مستعمل (Reprise)', 22, '#111827', true);
   doc.addImage(arTitle.dataUrl, 'PNG', pageWidth - margin - arTitle.widthMm * 0.55 - 5, currentY + 2, arTitle.widthMm * 0.55, arTitle.heightMm * 0.55);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.setTextColor(90, 90, 100);
+  doc.setTextColor(107, 114, 128);
   const dateStr = product.createdAt || getMoroccoDateString();
   doc.text(`Date de transaction : ${dateStr}   |   Réf : ${product.barcode || `REP-${product.id || ''}`}`, margin + 5, currentY + 14);
 
@@ -1818,18 +1798,18 @@ export async function generateTradeInContractPDF(
     ],
     theme: 'grid',
     headStyles: {
-      fillColor: [30, 30, 36],
-      textColor: [212, 175, 55],
+      fillColor: [243, 244, 246],
+      textColor: [17, 24, 39],
       fontStyle: 'bold',
       fontSize: 8.5,
     },
     bodyStyles: {
       fontSize: 9,
-      textColor: [30, 30, 35],
+      textColor: [31, 41, 55],
       cellPadding: 3,
     },
     columnStyles: {
-      0: { fontStyle: 'bold', cellWidth: 85, fillColor: [248, 248, 250] },
+      0: { fontStyle: 'bold', cellWidth: 85, fillColor: [249, 250, 251] },
       1: { fontStyle: 'bold', cellWidth: contentWidth - 85 },
     },
   });
@@ -1858,18 +1838,18 @@ export async function generateTradeInContractPDF(
     ],
     theme: 'grid',
     headStyles: {
-      fillColor: [30, 30, 36],
-      textColor: [212, 175, 55],
+      fillColor: [243, 244, 246],
+      textColor: [17, 24, 39],
       fontStyle: 'bold',
       fontSize: 8.5,
     },
     bodyStyles: {
       fontSize: 9,
-      textColor: [30, 30, 35],
+      textColor: [31, 41, 55],
       cellPadding: 3,
     },
     columnStyles: {
-      0: { fontStyle: 'bold', cellWidth: 85, fillColor: [248, 248, 250] },
+      0: { fontStyle: 'bold', cellWidth: 85, fillColor: [249, 250, 251] },
       1: { fontStyle: 'bold', cellWidth: contentWidth - 85 },
     },
   });
@@ -1879,19 +1859,19 @@ export async function generateTradeInContractPDF(
   // 6. Optional CIN Photo Attachment Box
   if (product.tradeInCinImage) {
     try {
-      doc.setFillColor(248, 248, 250);
+      doc.setFillColor(249, 250, 251);
       doc.roundedRect(margin, currentY, contentWidth, 44, 1.5, 1.5, 'F');
-      doc.setDrawColor(212, 175, 55);
+      doc.setDrawColor(229, 231, 235);
       doc.setLineWidth(0.4);
       doc.roundedRect(margin, currentY, contentWidth, 44, 1.5, 1.5, 'S');
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
-      doc.setTextColor(40, 40, 48);
+      doc.setTextColor(17, 24, 39);
       doc.text('COPIE / PHOTO DE LA CARTE NATIONALE (CIN) DU VENDEUR :', margin + 5, currentY + 7);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.5);
-      doc.setTextColor(100, 100, 110);
+      doc.setTextColor(107, 114, 128);
       doc.text(`Vendeur : ${sellerName}   |   CIN N° : ${sellerCin}`, margin + 5, currentY + 13);
       doc.text('Document joint au dossier pour conformité légale et traçabilité.', margin + 5, currentY + 19);
 
@@ -1903,20 +1883,20 @@ export async function generateTradeInContractPDF(
   }
 
   // 7. Legal Declaration (French + Arabic)
-  doc.setFillColor(252, 250, 242);
+  doc.setFillColor(249, 250, 251);
   doc.roundedRect(margin, currentY, contentWidth, 34, 1.5, 1.5, 'F');
-  doc.setDrawColor(212, 175, 55);
+  doc.setDrawColor(229, 231, 235);
   doc.setLineWidth(0.4);
   doc.roundedRect(margin, currentY, contentWidth, 34, 1.5, 1.5, 'S');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.setTextColor(160, 110, 15);
+  doc.setTextColor(17, 24, 39);
   doc.text('DÉCLARATION SUR L\'HONNEUR & ENGAGEMENT DE PROPRIÉTÉ (تصريح بالشرف والتزام قانوني) :', margin + 4, currentY + 6);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.6);
-  doc.setTextColor(40, 40, 48);
+  doc.setTextColor(55, 65, 81);
   doc.text(
     `Je soussigné(e) ${sellerName}, titulaire de la CIN N° ${sellerCin}, atteste sur l'honneur être le propriétaire légitime`,
     margin + 4,
@@ -1936,7 +1916,7 @@ export async function generateTradeInContractPDF(
   const arDecl = renderArabicTextToDataUrl(
     'أشهد أنا الموقع أسفله بصفتي البائع أن هذا الهاتف ملكي الشرعي وغير مسروق وأتحمل كامل المسؤولية القانونية عن مصدره قبل تاريخ هذا البيع.',
     16,
-    '#1E1E24',
+    '#111827',
     true
   );
   doc.addImage(
@@ -1952,12 +1932,12 @@ export async function generateTradeInContractPDF(
   currentY += 40;
   const sigBoxWidth = (contentWidth - 10) / 2;
 
-  doc.setDrawColor(190, 190, 200);
+  doc.setDrawColor(209, 213, 219);
   doc.setLineWidth(0.3);
   doc.rect(margin, currentY, sigBoxWidth, 24);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.setTextColor(60, 60, 70);
+  doc.setTextColor(75, 85, 99);
   doc.text('Signature & Empreinte du Vendeur ("Lu et approuvé")', margin + 4, currentY + 5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
@@ -1969,9 +1949,9 @@ export async function generateTradeInContractPDF(
   doc.text('Cachet & Signature du Magasin Acheteur', margin + sigBoxWidth + 14, currentY + 5);
 
   // 9. Footer Band
-  doc.setFillColor(30, 30, 36);
+  doc.setFillColor(243, 244, 246);
   doc.rect(margin, pageHeight - margin - 8, contentWidth, 8, 'F');
-  doc.setTextColor(212, 175, 55);
+  doc.setTextColor(31, 41, 55);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   const footerBrand = (settings.storeName?.trim() || 'GOLDEN PHONE').toUpperCase();
@@ -2007,6 +1987,7 @@ export async function generateTradeInContractPDF(
     doc.save(`Contrat_Reprise_${safeImei}_${dateStr}.pdf`);
   }
 }
+
 
 
 

@@ -25,6 +25,7 @@ import {
   Mail,
   Send,
   AtSign,
+  LogOut,
 } from 'lucide-react';
 import { useLicensePlan } from '../lib/licensePlan';
 import { useAccessAuth } from '../lib/accessAuth';
@@ -481,18 +482,64 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="flex items-center justify-between p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)]">
+      {/* Header Banner + Prominent Account Management Bar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)]">
         <div>
           <h1 className="text-xl font-bold text-neutral-100 tracking-tight flex items-center gap-2">
             <Settings className="w-5 h-5 text-amber-400" />
-            <span>{t.settings.title}</span>
+            <span>
+              {language === 'ar' ? 'إدارة الحساب والإعدادات' : `${t.settings.title} & Compte`}
+            </span>
           </h1>
           <p className="text-xs text-neutral-400 mt-1">
             {language === 'ar'
-              ? 'تخصيص معلومات المحل، إدارة الحسابات، وحماية البيانات المرتبطة برقم الهاتف'
-              : "Personnalisez vos informations d'établissement, gérez vos accès et vos préférences"}
+              ? 'تغيير الكود السري، إدارة حسابات العمال، تخصيص معلومات المحل وحماية البيانات'
+              : "Changer le code secret, gérer les employés et personnaliser la boutique"}
           </p>
+        </div>
+
+        {/* Quick Account Actions */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setCurrentPinInput('');
+              setNewPinInput('');
+              setConfirmPinInput('');
+              setShowChangePinModal(true);
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs transition cursor-pointer shadow-lg shadow-amber-500/20"
+          >
+            <KeyRound className="w-4 h-4 shrink-0" />
+            <span>{language === 'ar' ? 'تغيير الكود السري' : 'Changer le code'}</span>
+          </button>
+
+          {can('manage_users') && (
+            <button
+              type="button"
+              onClick={() => {
+                document
+                  .getElementById('team-accounts-section')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-amber-300 border border-amber-500/30 font-bold text-xs transition cursor-pointer"
+            >
+              <Users className="w-4 h-4 shrink-0" />
+              <span>{language === 'ar' ? 'حسابات العمال' : 'Employés'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              logout();
+              success(language === 'ar' ? 'تم تسجيل الخروج بنجاح.' : 'Déconnecté.');
+            }}
+            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-bold text-xs transition cursor-pointer"
+          >
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span>{language === 'ar' ? 'تبديل الحساب / خروج' : 'Changer de compte'}</span>
+          </button>
         </div>
       </div>
 
@@ -1359,7 +1406,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
 
           {/* Worker & Team Accounts Management (Owner only) */}
           {can('manage_users') && (
-            <div className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)] space-y-4 text-xs">
+            <div
+              id="team-accounts-section"
+              className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)] space-y-4 text-xs"
+            >
               <h2 className="text-sm font-bold text-neutral-100 flex items-center justify-between border-b border-neutral-800 pb-3">
                 <div className="flex items-center gap-2">
                   <Users className="w-4 h-4 text-amber-400" />
@@ -1692,7 +1742,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
                   required
                   value={currentPinInput}
                   onChange={(e) => setCurrentPinInput(e.target.value)}
-                  placeholder="••••••"
+                  placeholder="••••"
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-center text-base font-mono tracking-widest text-neutral-100 focus:outline-hidden focus:border-amber-500/50"
                 />
               </div>
@@ -1706,7 +1756,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
                   required
                   value={newPinInput}
                   onChange={(e) => setNewPinInput(e.target.value)}
-                  placeholder="••••••"
+                  placeholder="••••"
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-center text-base font-mono tracking-widest text-neutral-100 focus:outline-hidden focus:border-amber-500/50"
                 />
               </div>
@@ -1720,7 +1770,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
                   required
                   value={confirmPinInput}
                   onChange={(e) => setConfirmPinInput(e.target.value)}
-                  placeholder="••••••"
+                  placeholder="••••"
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-center text-base font-mono tracking-widest text-neutral-100 focus:outline-hidden focus:border-amber-500/50"
                 />
               </div>

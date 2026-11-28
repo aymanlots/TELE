@@ -353,13 +353,13 @@ export const fr = {
     autoLockNever: "Désactivé",
     changeCodeBtn: "Changer le code",
     changeCodeTitle: "Changer le code d'accès",
-    currentCodeLabel: "Code actuel (6 chiffres)",
-    newCodeLabel: "Nouveau code (6 chiffres)",
+    currentCodeLabel: "Code actuel",
+    newCodeLabel: "Nouveau code (4 caractères min.)",
     confirmCodeLabel: "Confirmer le nouveau code",
     codeChangedSuccess: "Code d'accès modifié avec succès.",
     wrongCurrentCode: "Le code actuel est incorrect.",
     codeMismatch: "Les nouveaux codes ne correspondent pas.",
-    invalidCodeFormat: "Veuillez saisir un code de 6 chiffres.",
+    invalidCodeFormat: "Veuillez saisir un code d'au moins 4 caractères.",
   },
 
   // Repair Workshop (Atelier de Réparation)

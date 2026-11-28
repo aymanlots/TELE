@@ -552,11 +552,13 @@ export const WarrantySavPage: React.FC = () => {
               />
               <ScanButton
                 onScan={(code) => {
-                  setTicketImei(code.trim());
-                  success(`IMEI: ${code.trim()}`);
+                  const clean = code.replace(/\D/g, '').slice(0, 15) || code.trim();
+                  setTicketImei(clean);
+                  success(`IMEI: ${clean}`);
                 }}
                 mode="imei"
-                size="md"
+                variant="compact"
+                label={language === 'ar' ? 'مسح (Scan)' : 'Scan'}
               />
             </div>
           </div>

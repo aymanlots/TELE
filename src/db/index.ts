@@ -562,6 +562,13 @@ const TRIAL_V2_MIGRATED_KEY = 'golden_shop_trial_v2_initialized';
  * Returns a fixed 30-day trial expiration date (YYYY-MM-DD) calculated once on first install.
  * Never auto-extends on page reload or re-initialization.
  */
+export function setImmutableTrialEndDate(isoDate: string): void {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return;
+  try {
+    localStorage.setItem(IMMUTABLE_TRIAL_END_KEY, isoDate);
+  } catch {}
+}
+
 export function getOrCreateImmutableTrialEndDate(): string {
   try {
     const existing = localStorage.getItem(IMMUTABLE_TRIAL_END_KEY);
@@ -646,8 +653,12 @@ export async function getStoreSettings(): Promise<StoreSettings> {
       }
     } catch {}
 
-    // If on trial with default key, lock the trial end date so it never auto-extends
-    if (val.subscriptionType === 'trial' && val.licenseKey === 'TRIAL-30DAYS-FREE') {
+    // If on trial with default key, lock the trial end date so it never auto-extends on reload
+    if (
+      val.subscriptionType === 'trial' &&
+      val.subscriptionStatus !== 'active' &&
+      val.licenseKey === 'TRIAL-30DAYS-FREE'
+    ) {
       if (!val.subscriptionEndsAt || val.subscriptionEndsAt > immutableTrialEnd) {
         val.subscriptionEndsAt = immutableTrialEnd;
       } else if (val.subscriptionEndsAt < immutableTrialEnd) {
@@ -759,44 +770,11 @@ export async function generateProvisionalNumber(kind: 'bon' | 'repair' | 'po'): 
 
 /**
  * N1: Reserve document number BEFORE any Dexie transaction (never inside a Dexie transaction).
- * - Local mode (Supabase not configured): returns undefined so the inner transaction uses the local counter.
- * - Cloud mode: if online, calls Supabase RPC (next_bon_number, next_repair_number, next_purchase_order_number)
- *   with a 3s timeout; if offline or on error/timeout, returns "BON-2026-<DevicePrefix>0001".
+ * Uses device-prefixed local sequence counters (e.g. BON-2026-A1-0001, REP-2026-A1-0001)
+ * so multiple offline/online workers never generate colliding document numbers.
  */
-export async function reserveNumber(kind: 'bon' | 'repair' | 'po'): Promise<string | undefined> {
-  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
-  if (!supabaseUrl || !supabaseAnonKey) {
-    // Local mode: use device-prefixed local counter inside transaction
-    return undefined;
-  }
-
-  const rpcName =
-    kind === 'bon'
-      ? 'next_bon_number'
-      : kind === 'repair'
-      ? 'next_repair_number'
-      : 'next_purchase_order_number';
-
-  if (typeof navigator !== 'undefined' && navigator.onLine) {
-    try {
-      const { supabase } = await import('../lib/supabaseSync');
-      if (supabase) {
-        const rpcPromise = supabase.rpc(rpcName);
-        const timeoutPromise = new Promise<{ data: null; error: Error }>((resolve) =>
-          setTimeout(() => resolve({ data: null, error: new Error('RPC timeout 3s') }), 3000)
-        );
-        const result = await Promise.race([rpcPromise, timeoutPromise]);
-        if (!result.error && typeof result.data === 'string' && result.data.trim().length > 0) {
-          return result.data.trim();
-        }
-      }
-    } catch {
-      // Fallback to provisional number below
-    }
-  }
-
-  return await generateProvisionalNumber(kind);
+export async function reserveNumber(_kind: 'bon' | 'repair' | 'po'): Promise<string | undefined> {
+  return undefined;
 }
 
 /**

@@ -370,47 +370,32 @@ export const BonsHistoryPage: React.FC<BonsHistoryPageProps> = ({ initialSearch 
   const totalOrdersRemaining = filteredSales.reduce((acc, s) => acc + (s.remainingAmount || 0), 0);
 
   return (
-    <div className="space-y-4">
-      {/* 3 Top 3D Gold KPI Cards — Visible to Admin Only (Worker never sees financial totals) */}
-      {can('view_financial_dashboard') && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <GlassKpiCard
-            title={language === 'ar' ? 'إجمالي المبيعات والطلبات' : 'Total des Ventes & Bons'}
-            value={formatMAD(totalOrdersAmount, language)}
-            subtitle={`${language === 'ar' ? 'عدد الوصولات:' : 'Nombre de bons:'} ${filteredSales.length}`}
-            variant="gold"
-            iconType="money"
-          />
-          <GlassKpiCard
-            title={language === 'ar' ? 'المبالغ المستخلصة نقداً' : 'Total Encaissé'}
-            value={formatMAD(totalOrdersPaid, language)}
-            subtitle={`${filteredSales.filter((s) => s.remainingAmount === 0).length} ${language === 'ar' ? 'وصل خالص' : 'bons soldés'}`}
-            variant="green"
-            iconType="trend"
-          />
-          <GlassKpiCard
-            title={language === 'ar' ? 'الباقي كريدي عند الزبناء' : 'Reste Crédit Clients'}
-            value={formatMAD(totalOrdersRemaining, language)}
-            subtitle={`${filteredSales.filter((s) => s.remainingAmount > 0).length} ${language === 'ar' ? 'وصل بالكريدي' : 'bons à crédit'}`}
-            variant="white"
-            iconType="box"
-          />
+    <div className="space-y-6">
+      {/* Header Banner */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-neutral-900 border border-amber-500/20 shadow-xl shadow-black/80">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-black text-gold-gradient tracking-tight flex items-center gap-2">
+            <History className="w-6 h-6 text-amber-400 drop-shadow-[0_0_6px_rgba(212,175,55,0.4)]" />
+            <span>{t.bons.title}</span>
+          </h1>
+          <p className="text-xs text-neutral-300 mt-1 font-medium">
+            {language === 'ar' ? 'البحث، إعادة الطباعة، وتتبع الدفعات والكريدي لكل وصل' : 'Recherchez, réimprimez et gérez les retours ou versements pour chaque bon de vente'}
+          </p>
         </div>
-      )}
+      </div>
 
-      {/* Filter Strip — Glass Card */}
-      <div className="relative overflow-hidden flex flex-col md:flex-row items-center justify-between gap-3 p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.55)]">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
+      {/* Filter Strip */}
+      <div className="flex flex-col md:flex-row items-center justify-between gap-3 p-4 rounded-xl bg-neutral-900/70 border border-neutral-800">
         {/* Search + Camera Scan */}
         <div className="flex items-center gap-2 w-full md:w-96">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#FFD700] absolute start-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-neutral-400 absolute start-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="N° Bon, Client, IMEI, Produit..."
-              className="w-full bg-black/60 border border-yellow-500/25 rounded-full ps-10 pe-4 py-2.5 text-xs text-white placeholder-gray-400 focus:outline-hidden focus:border-[#FFD700]"
+              className="w-full bg-neutral-950 border border-neutral-800 rounded-lg ps-9 pe-3 py-2 text-xs text-neutral-200 placeholder-neutral-500 focus:outline-hidden focus:border-amber-500/50"
             />
           </div>
           <ScanButton
@@ -421,18 +406,19 @@ export const BonsHistoryPage: React.FC<BonsHistoryPageProps> = ({ initialSearch 
         </div>
 
         {/* Date & Status Filters */}
-        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+        <div className="flex items-center gap-2 w-full md:w-auto">
+          {/* Date Picker */}
           <div className="relative">
             <input
               type="date"
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
-              className="bg-black/60 border border-yellow-500/25 rounded-full px-3.5 py-2 text-xs text-white focus:outline-hidden"
+              className="bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-xs text-neutral-200 focus:outline-hidden"
             />
             {dateFilter && (
               <button
                 onClick={() => setDateFilter('')}
-                className="text-[10px] text-[#FFD700] ps-1 hover:underline"
+                className="text-[10px] text-amber-400 ps-1 hover:underline"
               >
                 Effacer
               </button>
@@ -440,43 +426,43 @@ export const BonsHistoryPage: React.FC<BonsHistoryPageProps> = ({ initialSearch 
           </div>
 
           {/* Status buttons */}
-          <div className="flex items-center gap-1 bg-black/60 p-1 rounded-full border border-yellow-500/25 text-xs">
+          <div className="flex items-center gap-1 bg-neutral-950 p-1 rounded-lg border border-neutral-800 text-xs">
             <button
               onClick={() => setStatusFilter('all')}
-              className={`px-3 py-1.5 rounded-full transition font-bold ${
+              className={`px-2.5 py-1 rounded transition ${
                 statusFilter === 'all'
-                  ? 'bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black'
-                  : 'text-gray-300 hover:text-white'
+                  ? 'bg-amber-500 text-neutral-950 font-bold'
+                  : 'text-neutral-400 hover:text-neutral-200'
               }`}
             >
               {t.all}
             </button>
             <button
               onClick={() => setStatusFilter('paid')}
-              className={`px-3 py-1.5 rounded-full transition font-bold ${
+              className={`px-2.5 py-1 rounded transition ${
                 statusFilter === 'paid'
-                  ? 'bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black'
-                  : 'text-gray-300 hover:text-white'
+                  ? 'bg-amber-500 text-neutral-950 font-bold'
+                  : 'text-neutral-400 hover:text-neutral-200'
               }`}
             >
               {t.bons.allPaid}
             </button>
             <button
               onClick={() => setStatusFilter('credit')}
-              className={`px-3 py-1.5 rounded-full transition font-bold ${
+              className={`px-2.5 py-1 rounded transition ${
                 statusFilter === 'credit'
-                  ? 'bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black'
-                  : 'text-gray-300 hover:text-white'
+                  ? 'bg-amber-500 text-neutral-950 font-bold'
+                  : 'text-neutral-400 hover:text-neutral-200'
               }`}
             >
               {t.bons.hasCredit}
             </button>
             <button
               onClick={() => setStatusFilter('returned')}
-              className={`px-3 py-1.5 rounded-full transition font-bold ${
+              className={`px-2.5 py-1 rounded transition ${
                 statusFilter === 'returned'
-                  ? 'bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black'
-                  : 'text-gray-300 hover:text-white'
+                  ? 'bg-amber-500 text-neutral-950 font-bold'
+                  : 'text-neutral-400 hover:text-neutral-200'
               }`}
             >
               {t.bons.returnedStatus}
@@ -485,87 +471,87 @@ export const BonsHistoryPage: React.FC<BonsHistoryPageProps> = ({ initialSearch 
         </div>
       </div>
 
-      {/* Sales Glassmorphism Table / Cards */}
-      <div className="relative overflow-hidden rounded-[20px] bg-black/65 backdrop-blur-xl border border-yellow-500/25 shadow-[0_8px_32px_rgba(0,0,0,0.4)] overflow-hidden">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
+      {/* Sales Table */}
+      <div className="rounded-xl bg-neutral-900 border border-neutral-800 overflow-hidden">
         {filteredSales.length === 0 ? (
-          <div className="py-16 text-center text-xs text-gray-400 flex flex-col items-center justify-center gap-3">
-            <GoldMoneyStack3D className="w-16 h-16" />
-            <p className="text-sm font-bold text-white">
+          <div className="py-16 text-center text-xs text-neutral-400 flex flex-col items-center justify-center gap-3">
+            <History className="w-10 h-10 text-neutral-600" />
+            <p className="text-sm font-medium text-neutral-300">
               {search
                 ? (language === 'ar' ? 'ما كاين حتى بون بهاد البحث' : 'Aucun bon trouvé pour cette recherche')
                 : (language === 'ar' ? 'ما كاين والو، دير أول عملية بيع فـ الكاسة' : 'Aucun bon de vente enregistré pour le moment')}
             </p>
           </div>
         ) : isMobileMode ? (
-          /* Mobile Mode: Vertical Touch-Friendly Glass Cards */
-          <div className="p-4 space-y-3">
+          /* Mobile Mode: Vertical Touch-Friendly Cards */
+          <div className="p-3 space-y-3">
             {paginatedSales.map((sale) => (
               <div
                 key={sale.id}
-                className="p-4 rounded-[20px] bg-black/60 border border-yellow-500/20 space-y-3 shadow-md"
+                className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-3 shadow-md"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono font-black text-[#FFD700] text-sm">{sale.bonNumber}</span>
+                    <span className="font-mono font-black text-amber-400 text-sm">{sale.bonNumber}</span>
                     {sale.status === 'returned' ? (
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30">
                         {t.bons.returnedStatus}
                       </span>
                     ) : sale.status === 'partially_returned' ? (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-[#FFD700] border border-yellow-500/30">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
                         Partiel
                       </span>
                     ) : null}
                   </div>
-                  <span className="text-xs text-gray-300 font-mono">{sale.date}</span>
+                  <span className="text-xs text-neutral-400 font-mono">{sale.date}</span>
                 </div>
 
-                <div className="flex items-center justify-between border-b border-yellow-500/15 pb-2">
+                <div className="flex items-center justify-between border-b border-neutral-800/80 pb-2">
                   <div>
-                    <div className="font-bold text-sm text-white">{sale.customerName}</div>
+                    <div className="font-bold text-sm text-neutral-100">{sale.customerName}</div>
                     {sale.customerPhone && (
-                      <div className="text-xs text-gray-300 font-mono mt-0.5">{sale.customerPhone}</div>
+                      <div className="text-xs text-neutral-400 font-mono mt-0.5">{sale.customerPhone}</div>
                     )}
                   </div>
-                  <span className="text-xs px-2.5 py-1 rounded-full bg-yellow-500/15 border border-yellow-500/30 text-[#FFD700] font-bold">
+                  <span className="text-xs px-2.5 py-1 rounded-lg bg-neutral-900 border border-neutral-800 text-neutral-300 font-medium">
                     {sale.items.length} {language === 'ar' ? 'مواد' : 'articles'}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 text-center py-2 bg-black/60 rounded-2xl p-2 border border-yellow-500/20">
+                <div className="grid grid-cols-3 gap-2 text-center py-2 bg-neutral-900/80 rounded-xl p-2 border border-neutral-800/60">
                   <div>
-                    <div className="text-[10px] text-gray-400 uppercase font-semibold">{t.total}</div>
-                    <div className="font-mono font-black text-sm text-[#FFD700] mt-0.5">
+                    <div className="text-[10px] text-neutral-400 uppercase font-semibold">{t.total}</div>
+                    <div className="font-mono font-bold text-sm text-neutral-100 mt-0.5">
                       {formatMAD(getNetTotal(sale), language)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-[#22c55e] uppercase font-semibold">{t.paid}</div>
-                    <div className="font-mono font-bold text-sm text-[#22c55e] mt-0.5">
+                    <div className="text-[10px] text-emerald-400/90 uppercase font-semibold">{t.paid}</div>
+                    <div className="font-mono font-bold text-sm text-emerald-400 mt-0.5">
                       {formatMAD(sale.paidAmount, language)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-rose-400 uppercase font-semibold">{t.remaining}</div>
+                    <div className="text-[10px] text-rose-400/90 uppercase font-semibold">{t.remaining}</div>
                     <div className="font-mono font-bold text-sm text-rose-400 mt-0.5">
                       {formatMAD(sale.remainingAmount, language)}
                     </div>
                   </div>
                 </div>
 
+                {/* Big Touch Action Buttons for Mobile */}
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <button
                     onClick={() => setViewSale(sale)}
-                    className="py-2.5 px-3 rounded-full bg-black/70 hover:bg-black/90 text-white font-bold text-xs flex items-center justify-center gap-1.5 border border-yellow-500/25 transition active:scale-95 min-h-[44px]"
+                    className="py-2.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-100 font-bold text-xs flex items-center justify-center gap-1.5 border border-neutral-700 transition active:scale-95 min-h-[44px]"
                   >
-                    <Eye className="w-4 h-4 text-[#FFD700]" />
+                    <Eye className="w-4 h-4 text-amber-400" />
                     <span>{language === 'ar' ? 'التفاصيل' : 'Détails'}</span>
                   </button>
 
                   <button
                     onClick={() => setReceiptPrintSale(sale)}
-                    className="py-2.5 px-3 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow-sm min-h-[44px]"
+                    className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow-sm min-h-[44px]"
                   >
                     <Printer className="w-4 h-4" />
                     <span>{language === 'ar' ? 'معاينة / طباعة' : 'Aperçu / Imprimer'}</span>
@@ -573,7 +559,7 @@ export const BonsHistoryPage: React.FC<BonsHistoryPageProps> = ({ initialSearch 
 
                   <button
                     onClick={() => handleSendWhatsApp(sale)}
-                    className="col-span-2 py-2.5 px-3 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow-sm min-h-[44px]"
+                    className="col-span-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow-sm min-h-[44px]"
                     title={t.whatsapp.sendReceipt}
                   >
                     <MessageCircle className="w-4 h-4" />
@@ -586,9 +572,9 @@ export const BonsHistoryPage: React.FC<BonsHistoryPageProps> = ({ initialSearch 
                         setPaymentSale(sale);
                         setPaymentAmount(sale.remainingAmount);
                       }}
-                      className="col-span-2 py-2.5 px-3 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-[#22c55e] border border-emerald-500/40 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 min-h-[44px]"
+                      className="col-span-2 py-2.5 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 min-h-[44px]"
                     >
-                      <CreditCard className="w-4 h-4 text-[#22c55e]" />
+                      <CreditCard className="w-4 h-4 text-emerald-400" />
                       <span>{t.bons.registerPayment} ({formatMAD(sale.remainingAmount, language)})</span>
                     </button>
                   )}
@@ -597,26 +583,26 @@ export const BonsHistoryPage: React.FC<BonsHistoryPageProps> = ({ initialSearch 
             ))}
           </div>
         ) : (
-          /* Desktop Mode: Wide Glassmorphism Table */
+          /* Desktop Mode: Wide Table */
           <div className="overflow-x-auto">
             <table className="w-full text-start text-xs">
-              <thead className="bg-black/70 text-[#FFD700] uppercase text-[11px] font-black tracking-wider border-b border-yellow-500/25">
+              <thead className="bg-neutral-950/80 text-neutral-400 uppercase text-[10px] tracking-wider border-b border-neutral-800">
                 <tr>
-                  <th className="py-3.5 px-4 text-start">{t.bons.bonNumber}</th>
-                  <th className="py-3.5 px-4 text-start">{t.date}</th>
-                  <th className="py-3.5 px-4 text-start">{t.bons.client}</th>
-                  <th className="py-3.5 px-4 text-center">{t.bons.itemsCount}</th>
-                  <th className="py-3.5 px-4 text-end">{t.total}</th>
-                  <th className="py-3.5 px-4 text-end">{t.paid}</th>
-                  <th className="py-3.5 px-4 text-end">{t.remaining}</th>
-                  <th className="py-3.5 px-4 text-center">{t.status}</th>
-                  <th className="py-3.5 px-4 text-center">{t.actions}</th>
+                  <th className="py-3 px-4 text-start">{t.bons.bonNumber}</th>
+                  <th className="py-3 px-4 text-start">{t.date}</th>
+                  <th className="py-3 px-4 text-start">{t.bons.client}</th>
+                  <th className="py-3 px-4 text-center">{t.bons.itemsCount}</th>
+                  <th className="py-3 px-4 text-end">{t.total}</th>
+                  <th className="py-3 px-4 text-end">{t.paid}</th>
+                  <th className="py-3 px-4 text-end">{t.remaining}</th>
+                  <th className="py-3 px-4 text-center">{t.status}</th>
+                  <th className="py-3 px-4 text-center">{t.actions}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-yellow-500/15">
+              <tbody className="divide-y divide-neutral-800/60">
                 {paginatedSales.map((sale) => (
-                  <tr key={sale.id} className="hover:bg-yellow-500/10 transition">
-                    <td className="py-3.5 px-4 font-mono font-black text-[#FFD700] whitespace-nowrap">
+                  <tr key={sale.id} className="hover:bg-neutral-800/40 transition">
+                    <td className="py-3 px-4 font-mono font-bold text-amber-400 whitespace-nowrap">
                       {sale.bonNumber}
                     </td>
                     <td className="py-3.5 px-4 text-gray-300 whitespace-nowrap">

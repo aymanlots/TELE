@@ -16,7 +16,7 @@ import {
   getActiveShopPhoneNumber,
   normalizeShopPhoneNumber,
 } from '../firebase';
-import { db, getDeviceId, getCurrentUserContext } from '../db';
+import { db, getDeviceId, getCurrentUserContext, setImmutableTrialEndDate } from '../db';
 
 export type SyncStatusState = 'synced' | 'pending' | 'offline' | 'error' | 'unconfigured';
 
@@ -338,8 +338,15 @@ export async function pullShopDataFromFirestore(customPhone?: string): Promise<v
     const shopSnap = await getDoc(shopDocRef);
     if (shopSnap.exists()) {
       const shopData = shopSnap.data();
-      if (shopData.storeName || shopData.ownerName) {
+      const cloudEndsAt = typeof shopData.subscriptionExpiresAt === 'string' && shopData.subscriptionExpiresAt.length >= 10
+        ? shopData.subscriptionExpiresAt.slice(0, 10)
+        : undefined;
+      if (shopData.storeName || shopData.ownerName || cloudEndsAt) {
         const current = await db.settings.get('store_settings');
+        const currentEndsAt = current?.value?.subscriptionEndsAt;
+        const shouldAdoptCloudEnd = Boolean(
+          cloudEndsAt && (!currentEndsAt || cloudEndsAt > currentEndsAt)
+        );
         const merged = {
           ...(current?.value || {}),
           storeName: shopData.storeName || current?.value?.storeName,
@@ -347,12 +354,27 @@ export async function pullShopDataFromFirestore(customPhone?: string): Promise<v
           adminPhone: phone,
           phone,
           shopId: phone,
+          ...(shouldAdoptCloudEnd
+            ? {
+                subscriptionEndsAt: cloudEndsAt,
+                subscriptionStatus: shopData.subscriptionStatus || 'active',
+                ...(shopData.subscriptionStatus === 'active'
+                  ? { subscriptionType: current?.value?.subscriptionType === 'lifetime' ? 'lifetime' : 'monthly' }
+                  : {}),
+              }
+            : {}),
         };
+        if (shouldAdoptCloudEnd && cloudEndsAt) {
+          setImmutableTrialEndDate(cloudEndsAt);
+        }
         await db.settings.put({
           key: 'store_settings',
           value: merged,
           updated_at: new Date().toISOString(),
         });
+        if (shouldAdoptCloudEnd && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('golden_shop_settings_updated'));
+        }
       }
     }
 
@@ -393,23 +415,106 @@ export function startRealtimeSync(customPhone?: string): () => void {
     try {
       const shopDocRef = doc(firestore, 'shops', phone);
       const unsubParent = onSnapshot(shopDocRef, async (snap) => {
-        if (snap.exists()) {
-          const shopData = snap.data();
-          if (shopData.storeName || shopData.ownerName) {
-            const current = await db.settings.get('store_settings');
-            const merged = {
-              ...(current?.value || {}),
-              storeName: shopData.storeName || current?.value?.storeName,
-              adminName: shopData.ownerName || current?.value?.adminName,
-              adminPhone: phone,
-              phone,
-              shopId: phone,
-            };
-            await db.settings.put({
-              key: 'store_settings',
-              value: merged,
-              updated_at: new Date().toISOString(),
-            });
+        if (!snap.exists()) {
+          // Document was deleted from Firebase by the platform admin!
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('golden_shop_account_suspended', {
+                detail: {
+                  suspended: true,
+                  reason: 'تم مسح حساب هذا المحل من قاعدة بيانات المنصة Firebase.',
+                  message: 'تم حذف حساب المحل من طرف إدارة المنصة. تواصل مع الدعم الفني للاستفسار.',
+                },
+              })
+            );
+          }
+          return;
+        }
+
+        const shopData = snap.data();
+
+        // Check if shop was suspended or frozen in Firebase
+        if (
+          shopData.status === 'suspended' ||
+          shopData.status === 'blocked' ||
+          shopData.suspended === true
+        ) {
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('golden_shop_account_suspended', {
+                detail: {
+                  suspended: true,
+                  reason:
+                    shopData.suspendedReason ||
+                    'تم تجميد هذا الحساب من طرف إدارة المنصة لعدم تجديد الاشتراك.',
+                  message:
+                    shopData.suspendedMessage ||
+                    'يرجى التواصل مع إدارة المنصة عبر واتساب لتجديد الاشتراك وتفعيل حسابك.',
+                },
+              })
+            );
+          }
+          return;
+        }
+
+        // Check for in-app broadcast notifications sent by platform admin
+        if (typeof window !== 'undefined') {
+          if (shopData.broadcastNotice) {
+            localStorage.setItem(
+              'golden_shop_broadcast_notice',
+              JSON.stringify(shopData.broadcastNotice)
+            );
+            window.dispatchEvent(
+              new CustomEvent('golden_broadcast_notice_update', {
+                detail: shopData.broadcastNotice,
+              })
+            );
+          } else {
+            localStorage.removeItem('golden_shop_broadcast_notice');
+            window.dispatchEvent(
+              new CustomEvent('golden_broadcast_notice_update', {
+                detail: null,
+              })
+            );
+          }
+        }
+
+        const cloudEndsAt = typeof shopData.subscriptionExpiresAt === 'string' && shopData.subscriptionExpiresAt.length >= 10
+          ? shopData.subscriptionExpiresAt.slice(0, 10)
+          : undefined;
+        if (shopData.storeName || shopData.ownerName || cloudEndsAt) {
+          const current = await db.settings.get('store_settings');
+          const currentEndsAt = current?.value?.subscriptionEndsAt;
+          const shouldAdoptCloudEnd = Boolean(
+            cloudEndsAt && (!currentEndsAt || cloudEndsAt > currentEndsAt)
+          );
+          const merged = {
+            ...(current?.value || {}),
+            storeName: shopData.storeName || current?.value?.storeName,
+            adminName: shopData.ownerName || current?.value?.adminName,
+            adminPhone: phone,
+            phone,
+            shopId: phone,
+            ...(shouldAdoptCloudEnd
+              ? {
+                  subscriptionEndsAt: cloudEndsAt,
+                  subscriptionStatus: shopData.subscriptionStatus || 'active',
+                  ...(shopData.subscriptionStatus === 'active'
+                    ? { subscriptionType: current?.value?.subscriptionType === 'lifetime' ? 'lifetime' : 'monthly' }
+                    : {}),
+                }
+              : {}),
+          };
+          if (shouldAdoptCloudEnd && cloudEndsAt) {
+            setImmutableTrialEndDate(cloudEndsAt);
+          }
+          await db.settings.put({
+            key: 'store_settings',
+            value: merged,
+            updated_at: new Date().toISOString(),
+          });
+          if (shouldAdoptCloudEnd && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('golden_shop_settings_updated'));
           }
         }
       });

@@ -35,7 +35,6 @@ import {
   setupRecaptchaVerifier,
   sendPhoneOtp,
   verifyPhoneOtp,
-  getActiveShopPhoneNumber,
   firestore,
 } from '../firebase';
 import {
@@ -68,6 +67,8 @@ export const LockScreen: React.FC = () => {
     sendEmailRecoveryCode,
     resetAdminPasswordWithCode,
     resetAdminPasswordWithEmailCode,
+    accountSuspendedNotice,
+    clearSuspensionNotice,
   } = useAccessAuth();
   const { language, setLanguage } = useI18n();
   const { theme, toggleTheme } = useTheme();
@@ -76,7 +77,7 @@ export const LockScreen: React.FC = () => {
   const [authMode, setAuthMode] = useState<AuthMode>('login');
   const [step, setStep] = useState<Step>('phone');
   const [registerStep, setRegisterStep] = useState<RegisterStep>('form');
-  const [phoneNumber, setPhoneNumber] = useState<string>(() => getActiveShopPhoneNumber() || '');
+  const [phoneNumber, setPhoneNumber] = useState<string>('');
   const [pinCode, setPinCode] = useState<string>('');
   const [showPin, setShowPin] = useState<boolean>(false);
   const [storeName, setStoreName] = useState<string>('');
@@ -152,10 +153,6 @@ export const LockScreen: React.FC = () => {
       try {
         const s = await getStoreSettings();
         if (s.storeName) setStoreName(s.storeName);
-        if (s.phone && !phoneNumber) {
-          setPhoneNumber(s.phone);
-          setRecoveryPhone(s.phone);
-        }
         if (s.metaPhoneNumberId && !metaPhoneIdInput) setMetaPhoneIdInput(s.metaPhoneNumberId);
         if (s.metaAccessToken && !metaTokenInput) setMetaTokenInput(s.metaAccessToken);
         if (s.metaTemplateName && !metaTemplateInput) setMetaTemplateInput(s.metaTemplateName);
@@ -404,40 +401,29 @@ export const LockScreen: React.FC = () => {
       setIsLoading(true);
       try {
         await persistGmailSmtpIfEntered();
-        const sendRes = await sendEmailOtp({
-          email: cleanGmail,
-          type: 'register_verification',
-          storeName: storeName.trim(),
-          phone: cleanPhone,
-        });
+        const regRes = await loginWithPhone(
+          cleanPhone,
+          storeName.trim(),
+          cleanPin,
+          'register',
+          cleanGmail,
+          true
+        );
 
-        if (!sendRes.success) {
+        if (!regRes.success) {
           setErrorMessage(
-            sendRes.error ||
-              (isAr ? 'تعذر إرسال رسالة التأكيد إلى Gmail.' : "Échec d'envoi à votre Gmail.")
+            regRes.error ||
+              (isAr ? 'تعذر إنشاء الحساب في النظام.' : "Échec de l'inscription.")
           );
           return;
         }
 
         setPhoneNumber(cleanPhone);
-        setEmailDeliveryMode(sendRes.deliveryMethod || 'firebase_official_email');
-        setRegisterOtpExpiresAt(sendRes.expiresAt || Date.now() + 5 * 60 * 1000);
-        setRegisterOtpDigits(['', '', '', '', '', '']);
-        setRegisterStep('verify_email');
-
-        if (sendRes.deliveryMethod === 'nodemailer_gmail') {
-          setSuccessMessage(
-            isAr
-              ? `تم إرسال كود التحقق (6 أرقام) إلى بريدك Gmail: ${sendRes.maskedEmail}. افتح Gmail وأدخل الكود.`
-              : `Code OTP (6 chiffres) envoyé à votre Gmail : ${sendRes.maskedEmail}.`
-          );
-        } else {
-          setSuccessMessage(
-            isAr
-              ? `تم إرسال رسالة التأكيد بنجاح إلى بريدك (${cleanGmail}) من طرف Google (noreply@tele-projet.firebaseapp.com)! افتح تطبيق Gmail (أو قسم Spam) واضغط على الرابط داخل الرسالة أو أدخل الكود المكون من 6 أرقام الموجود بعد علامة (+) في عنوان البريد داخل الرسالة.`
-              : `Email de confirmation envoyé à (${cleanGmail}) par Google (noreply@tele-projet.firebaseapp.com). Cliquez sur le lien dans l'email ou saisissez les 6 chiffres après le signe (+).`
-          );
-        }
+        setSuccessMessage(
+          isAr
+            ? '✅ تم إنشاء وتفعيل حساب محلك بنجاح في المنصة! مرحباً بك.'
+            : '✅ Compte créé et activé avec succès ! Bienvenue.'
+        );
         return;
       } finally {
         setIsLoading(false);
@@ -902,18 +888,14 @@ export const LockScreen: React.FC = () => {
       dir={isAr ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-transparent text-white overflow-y-auto selection:bg-amber-500/30"
     >
-      {/* Background Image */}
+      {/* Background Image - Fixed & Clearly Visible in Both Night and Day Modes */}
       <div aria-hidden="true" className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
         <img
           src="/shop-bg.jpg"
           alt=""
           className="w-full h-full object-cover object-top"
         />
-        <div
-          className={`absolute inset-0 transition-colors duration-300 ${
-            theme === 'light' ? 'bg-[#FAF7F0]/75' : 'bg-black/25'
-          }`}
-        />
+        <div className="absolute inset-0 bg-black/10" />
       </div>
 
       {/* Invisible container for Firebase Phone Auth reCAPTCHA */}
@@ -1044,6 +1026,55 @@ export const LockScreen: React.FC = () => {
               <Users className="w-4 h-4" />
               <span>{isAr ? 'دخول العامل (بكود الأدمين)' : 'Accès Employé'}</span>
             </button>
+          </div>
+        )}
+
+        {/* Instant Remote Suspension / Deletion Card */}
+        {accountSuspendedNotice?.suspended && (
+          <div className="p-4 rounded-2xl bg-rose-950/85 border-2 border-rose-500/80 text-rose-100 space-y-3 shadow-[0_0_35px_rgba(244,63,94,0.35)] animate-pulse">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500 text-neutral-950 flex items-center justify-center shrink-0 shadow">
+                <ShieldAlert className="w-6 h-6" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h2 className="text-sm font-black text-rose-200">
+                  {isAr ? '⚠️ الحساب موقوف من طرف إدارة المنصة' : '⚠️ Compte suspendu'}
+                </h2>
+                <p className="text-xs text-rose-300 mt-1 font-semibold leading-relaxed">
+                  {accountSuspendedNotice.reason}
+                </p>
+                {accountSuspendedNotice.message && (
+                  <p className="text-[11px] text-white/80 mt-1">
+                    {accountSuspendedNotice.message}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-rose-500/30 flex items-center justify-between gap-2">
+              <a
+                href={`https://wa.me/212618961387?text=${encodeURIComponent(
+                  `السلام عليكم، أنا صاحب حساب (${phoneNumber || 'المحل'})، لقد تم إيقاف حسابي وأود تجديد الاشتراك أو إعادة التفعيل.`
+                )}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex-1 py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-black text-xs flex items-center justify-center gap-1.5 shadow cursor-pointer transition"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>{isAr ? 'تواصل مع الدعم عبر واتساب' : 'Support WhatsApp'}</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => {
+                  clearSuspensionNotice();
+                  setAuthMode('login');
+                }}
+                className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs cursor-pointer"
+              >
+                {isAr ? 'إغلاق' : 'Fermer'}
+              </button>
+            </div>
           </div>
         )}
 
@@ -1210,6 +1241,7 @@ export const LockScreen: React.FC = () => {
                       type="text"
                       required
                       autoFocus
+                      autoComplete="off"
                       value={recoveryInput || recoveryPhone}
                       onChange={(e) => {
                         setRecoveryInput(e.target.value);
@@ -1217,8 +1249,8 @@ export const LockScreen: React.FC = () => {
                       }}
                       placeholder={
                         isAr
-                          ? 'مثال: 0612345678 أو exemple@gmail.com'
-                          : 'Ex: 0612345678 ou contact@gmail.com'
+                          ? 'مثال: 0600000000 أو exemple@gmail.com'
+                          : 'Ex: 0600000000 ou contact@gmail.com'
                       }
                       className="w-full bg-black/40 backdrop-blur-sm border border-amber-500/40 focus:border-amber-400 rounded-xl ps-10 pe-4 py-3 text-xs sm:text-sm font-bold text-white placeholder-white/45 focus:outline-hidden transition"
                     />
@@ -1290,9 +1322,10 @@ export const LockScreen: React.FC = () => {
                       dir="ltr"
                       required
                       autoFocus
+                      autoComplete="off"
                       value={recoveryPhone}
                       onChange={(e) => setRecoveryPhone(e.target.value)}
-                      placeholder="06 12 34 56 78"
+                      placeholder="0600000000"
                       className="w-full bg-black/40 backdrop-blur-sm border border-emerald-500/40 focus:border-emerald-400 rounded-xl pl-22 pr-4 py-3 text-sm font-mono font-bold text-white placeholder-white/45 focus:outline-hidden transition text-left"
                     />
                   </div>
@@ -1849,9 +1882,10 @@ export const LockScreen: React.FC = () => {
                     dir="ltr"
                     required
                     autoFocus
+                    autoComplete="off"
                     value={phoneNumber}
                     onChange={(e) => setPhoneNumber(e.target.value)}
-                    placeholder="06 12 34 56 78"
+                    placeholder="0600000000"
                     className="w-full bg-black/35 backdrop-blur-sm border border-amber-500/35 focus:border-amber-400 rounded-xl pl-22 pr-4 py-3 text-sm font-mono font-bold text-white placeholder-white/45 focus:outline-hidden transition text-left"
                   />
                 </div>
@@ -2055,11 +2089,11 @@ export const LockScreen: React.FC = () => {
                     </>
                   ) : authMode === 'register' ? (
                     <>
-                      <Send className="w-4 h-4" />
+                      <CheckCircle2 className="w-4 h-4" />
                       <span>
                         {isAr
-                          ? 'إرسال رسالة وكود التفعيل إلى Gmail'
-                          : 'Envoyer l’email de confirmation à Gmail'}
+                          ? 'إنشاء الحساب وتفعيله فوراً'
+                          : 'Créer et activer le compte immédiatement'}
                       </span>
                     </>
                   ) : (

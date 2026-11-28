@@ -1412,11 +1412,13 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
                   />
                   <ScanButton
                     onScan={(code) => {
-                      setImei(code.trim());
-                      success(`IMEI: ${code.trim()}`);
+                      const clean = code.replace(/\D/g, '').slice(0, 15) || code.trim();
+                      setImei(clean);
+                      success(`IMEI: ${clean}`);
                     }}
                     mode="imei"
-                    size="md"
+                    variant="compact"
+                    label={language === 'ar' ? 'مسح (Scan)' : 'Scan'}
                   />
                 </div>
               </div>

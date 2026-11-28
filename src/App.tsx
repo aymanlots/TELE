@@ -11,6 +11,9 @@ import {
   Smartphone,
   Lock,
   Crown,
+  Bell,
+  X,
+  UserCog,
 } from 'lucide-react';
 import { db, initializeDatabaseIfNeeded, getStoreSettings, saveStoreSettings } from './db';
 import { AppTab, AdminApprovalRequest, PlanFeatureKey } from './types';
@@ -45,6 +48,7 @@ const RepairsPage = React.lazy(() => import('./pages/RepairsPage').then((m) => (
 const SparePartsPage = React.lazy(() => import('./pages/SparePartsPage').then((m) => ({ default: m.SparePartsPage })));
 const ExpensesPage = React.lazy(() => import('./pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
 const ReportsPage = React.lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const SuperAdminDashboard = React.lazy(() => import('./pages/SuperAdminDashboard'));
 
 // URL Path <-> AppTab Mapping
 const TAB_TO_PATH: Record<AppTab, string> = {
@@ -61,6 +65,7 @@ const TAB_TO_PATH: Record<AppTab, string> = {
   customers: '/customers',
   suppliers: '/suppliers',
   settings: '/settings',
+  'platform-admin': '/platform-admin',
 };
 
 function getTabFromPathname(pathname: string): AppTab | null {
@@ -88,6 +93,8 @@ export function AppContent() {
     subscriptionType,
     isFeatureAllowed,
     openUpgradeModal,
+    closeUpgradeModal,
+    refreshSettings,
   } = useLicensePlan();
 
   const TAB_FEATURE_MAP: Partial<Record<AppTab, PlanFeatureKey>> = {
@@ -125,6 +132,24 @@ export function AppContent() {
   const [isInitialized, setIsInitialized] = useState(false);
   const [_hasBackupWarning, setHasBackupWarning] = useState(false);
 
+  // In-App Broadcast Notice from Platform Admin
+  const [inAppBroadcastNotice, setInAppBroadcastNotice] = useState<any>(() => {
+    try {
+      const saved = localStorage.getItem('golden_shop_broadcast_notice');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    const handleNoticeUpdate = (e: any) => {
+      setInAppBroadcastNotice(e.detail);
+    };
+    window.addEventListener('golden_broadcast_notice_update', handleNoticeUpdate);
+    return () => window.removeEventListener('golden_broadcast_notice_update', handleNoticeUpdate);
+  }, []);
+
   // Enforce role-based tab restrictions when user unlocks or switches role
   useEffect(() => {
     if (isUnlocked && !canAccess(activeTab)) {
@@ -137,12 +162,21 @@ export function AppContent() {
     }
   }, [isUnlocked, userRole, activeTab, canAccess]);
 
-  // Auto-open Plan Selection & Activation Modal when the 30-day trial expires
+  // Refresh license plan whenever the user unlocks or switches shop account
+  useEffect(() => {
+    if (isUnlocked) {
+      refreshSettings();
+    }
+  }, [isUnlocked, refreshSettings]);
+
+  // Auto-open Plan Selection & Activation Modal when the trial/subscription expires
   useEffect(() => {
     if (isUnlocked && isExpired) {
       openUpgradeModal('repairs');
+    } else if (isUnlocked && !isExpired) {
+      closeUpgradeModal();
     }
-  }, [isUnlocked, isExpired, openUpgradeModal]);
+  }, [isUnlocked, isExpired, openUpgradeModal, closeUpgradeModal]);
 
   // Sync browser Back/Forward navigation with activeTab
   useEffect(() => {
@@ -350,7 +384,7 @@ export function AppContent() {
         <div
           className={`absolute inset-0 transition-colors duration-300 ${
             theme === 'light'
-              ? 'bg-[#FAF7F0]/75'
+              ? 'bg-[#F4F6F9]/92'
               : 'bg-black/25'
           }`}
         />
@@ -593,6 +627,29 @@ export function AppContent() {
                 </span>
               </button>
 
+              {/* 5.5. Account Management / Settings Shortcut (Owner only) */}
+              {canAccess('settings') && (
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('settings')}
+                  className={`px-3 py-2 sm:py-2.5 rounded-2xl backdrop-blur-md border flex items-center gap-2 text-xs font-black transition cursor-pointer shadow-md ${
+                    effectiveTab === 'settings'
+                      ? 'bg-amber-400 text-neutral-950 border-amber-300'
+                      : 'bg-black/35 hover:bg-black/45 text-amber-400 border-amber-500/30'
+                  }`}
+                  title={
+                    language === 'ar'
+                      ? 'إدارة الحساب، تغيير الكود، وإعدادات المتجر'
+                      : 'Gestion du compte, changer le code & paramètres'
+                  }
+                >
+                  <div className="w-6 h-6 rounded-lg bg-white/10 backdrop-blur-md flex items-center justify-center shrink-0">
+                    <UserCog className="w-3.5 h-3.5 shrink-0" />
+                  </div>
+                  <span>{language === 'ar' ? 'إدارة الحساب' : 'Compte'}</span>
+                </button>
+              )}
+
               {/* 6. Lock / Switch Account Button */}
               <button
                 type="button"
@@ -607,6 +664,52 @@ export function AppContent() {
               </button>
             </div>
           </div>
+
+          {/* IN-APP BROADCAST NOTICE BANNER FROM PLATFORM ADMIN */}
+          {inAppBroadcastNotice && inAppBroadcastNotice.message && (
+            <div
+              dir={language === 'ar' ? 'rtl' : 'ltr'}
+              className={`w-full rounded-2xl p-3.5 sm:px-4 backdrop-blur-xl border flex items-center justify-between gap-3 shadow-lg animate-in fade-in duration-300 ${
+                inAppBroadcastNotice.type === 'urgent'
+                  ? 'bg-rose-950/85 border-rose-500/80 text-rose-100'
+                  : inAppBroadcastNotice.type === 'info'
+                  ? 'bg-sky-950/85 border-sky-500/80 text-sky-100'
+                  : 'bg-amber-950/85 border-amber-500/80 text-amber-100'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 font-black shadow ${
+                    inAppBroadcastNotice.type === 'urgent'
+                      ? 'bg-rose-500 text-white'
+                      : inAppBroadcastNotice.type === 'info'
+                      ? 'bg-sky-500 text-white'
+                      : 'bg-amber-400 text-neutral-950'
+                  }`}
+                >
+                  <Bell className="w-4 h-4 animate-bounce" />
+                </div>
+                <div className="text-xs sm:text-sm font-bold leading-relaxed min-w-0">
+                  <span className="font-black text-amber-300 me-2">
+                    {language === 'ar' ? '📢 إشعار من إدارة المنصة:' : '📢 Alerte de la plateforme :'}
+                  </span>
+                  <span>{inAppBroadcastNotice.message}</span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setInAppBroadcastNotice(null);
+                  localStorage.removeItem('golden_shop_broadcast_notice');
+                }}
+                className="p-1 rounded-lg hover:bg-white/10 text-white/70 hover:text-white cursor-pointer shrink-0"
+                title={language === 'ar' ? 'إخفاء' : 'Fermer'}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           {/* 3-DAY SUBSCRIPTION EXPIRY NOTIFICATION BANNER (Silent for first 27 days, only appears when <= 3 days remain) */}
           {daysRemaining !== null && daysRemaining <= 3 && (
@@ -705,6 +808,7 @@ export function AppContent() {
                   }}
                 />
               )}
+              {effectiveTab === 'platform-admin' && <SuperAdminDashboard />}
             </Suspense>
           </main>
         </div>

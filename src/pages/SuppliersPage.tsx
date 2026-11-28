@@ -666,26 +666,62 @@ export const SuppliersPage: React.FC = () => {
               </div>
 
               {itemCategory === 'phone' && (
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-neutral-400">
-                      {isAr
-                        ? 'أرقام IMEI للهواتف المشتراة (كل رقم في سطر أو مفصول بفاصلة) *'
-                        : 'Numéros IMEI des téléphones achetés (1 par ligne) *'}
+                <div className="space-y-2 p-3 rounded-xl bg-neutral-900/70 border border-amber-500/30">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-neutral-200 font-bold flex items-center gap-2">
+                      <span>
+                        {isAr
+                          ? 'أرقام IMEI للهواتف المشتراة (مسح متواصل دفعة وحدة) *'
+                          : 'Numéros IMEI des téléphones achetés (Scan continu) *'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                        {
+                          itemImeisText
+                            .split(/[\n,;]+/)
+                            .map((s) => s.trim())
+                            .filter(Boolean).length
+                        }{' '}
+                        {isAr ? 'هواتف' : 'tél.'}
+                      </span>
                     </label>
                     <ScanButton
                       mode="imei"
-                      onScan={(code) =>
-                        setItemImeisText((prev) => (prev ? `${prev}\n${code}` : code))
+                      continuous={true}
+                      variant="compact"
+                      label={isAr ? 'مسح متواصل (كاميرا)' : 'Scanner Lot (IMEI)'}
+                      helperText={
+                        isAr
+                          ? 'امسح علب الهواتف المشتراة واحداً تلو الآخر ليُضاف كل IMEI تلقائياً'
+                          : 'Scannez les boîtes à la suite pour ajouter tous les IMEI'
                       }
+                      onScan={(code) => {
+                        const clean = code.replace(/\D/g, '').slice(0, 15);
+                        if (!clean) return;
+                        setItemImeisText((prev) => {
+                          const existing = prev
+                            .split(/[\n,;]+/)
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          if (existing.includes(clean)) {
+                            error(isAr ? `الـ IMEI (${clean}) ممسوح من قبل.` : `IMEI ${clean} déjà ajouté.`);
+                            return prev;
+                          }
+                          success(`IMEI ${clean} ${isAr ? 'تمت إضافته!' : 'ajouté !'}`);
+                          return existing.length > 0 ? `${existing.join('\n')}\n${clean}` : clean;
+                        });
+                      }}
                     />
                   </div>
                   <textarea
-                    rows={2}
+                    rows={3}
                     value={itemImeisText}
                     onChange={(e) => setItemImeisText(e.target.value)}
-                    placeholder="354891092837465..."
-                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-neutral-100 font-mono"
+                    placeholder={
+                      isAr
+                        ? 'امسح بالكاميرا أو بسكانير USB (كل IMEI في سطر)...\n354891092837465'
+                        : 'Scannez par caméra ou douchette USB (1 IMEI par ligne)...'
+                    }
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-2 text-neutral-100 font-mono"
                   />
                 </div>
               )}

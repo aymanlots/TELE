@@ -326,6 +326,22 @@ export const MasterLicenseModal: React.FC = () => {
                 <Lock className="w-3.5 h-3.5" />
                 <span>كود الأمان</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  closeMasterModal();
+                  try {
+                    localStorage.setItem('golden_platform_super_admin_unlocked', 'true');
+                    window.history.pushState({ tab: 'platform-admin' }, '', '/platform-admin');
+                    window.dispatchEvent(new PopStateEvent('popstate'));
+                  } catch {}
+                }}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black bg-gradient-to-r from-amber-400 to-amber-500 text-neutral-950 shadow hover:brightness-110 ms-auto shrink-0 transition cursor-pointer"
+              >
+                <Crown className="w-3.5 h-3.5 fill-current" />
+                <span>لوحة تحكم المنصة Firebase ↗</span>
+              </button>
             </div>
 
             {/* Tab Contents (Scrollable) */}

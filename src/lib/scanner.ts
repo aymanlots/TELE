@@ -9,6 +9,7 @@
  */
 
 import { BrowserMultiFormatReader } from '@zxing/browser';
+import { DecodeHintType } from '@zxing/library';
 
 /**
  * Play a crisp luxury POS scan confirmation beep via Web Audio API.
@@ -50,6 +51,39 @@ export function playScanSuccessSound(): void {
   } catch (e) {
     // Non-critical if browser blocks audio autoplay
   }
+}
+
+/**
+ * Play a subtle double warning tone when a scanned code is duplicate or invalid.
+ */
+export function playScanErrorSound(): void {
+  try {
+    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioContextClass) return;
+    const ctx = new AudioContextClass();
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    const now = ctx.currentTime;
+    osc.frequency.setValueAtTime(320, now);
+    osc.frequency.setValueAtTime(240, now + 0.08);
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.18);
+
+    setTimeout(() => {
+      try {
+        ctx.close().catch(() => {});
+      } catch {}
+    }, 250);
+  } catch {}
 }
 
 /**
@@ -191,12 +225,12 @@ export class OfflineCameraScanner {
     this.isScanning = true;
 
     try {
-      // Request camera stream with preferred facingMode
+      // Request camera stream with preferred facingMode & sharp resolution for 1D IMEI barcodes
       const constraints: MediaStreamConstraints = {
         video: {
           facingMode: { ideal: facingMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
         },
         audio: false,
       };
@@ -205,12 +239,17 @@ export class OfflineCameraScanner {
       videoElement.srcObject = this.stream;
       await videoElement.play();
 
-      // Check torch capability
+      // Check torch & enable continuous autofocus if supported
       let hasTorch = false;
       const track = this.stream.getVideoTracks()[0];
       if (track) {
         const capabilities: any = track.getCapabilities ? track.getCapabilities() : {};
         hasTorch = Boolean(capabilities.torch);
+        if (capabilities.focusMode && Array.isArray(capabilities.focusMode) && capabilities.focusMode.includes('continuous')) {
+          try {
+            await (track as any).applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+          } catch {}
+        }
       }
 
       // Check for native BarcodeDetector
@@ -309,8 +348,10 @@ export class OfflineCameraScanner {
     if (!this.isScanning || !this.videoElement) return;
 
     try {
-      this.zxingReader = new BrowserMultiFormatReader();
-      this.zxingReader.decodeFromVideoElement(this.videoElement, (result, err) => {
+      const hints = new Map();
+      hints.set(DecodeHintType.TRY_HARDER, true);
+      this.zxingReader = new BrowserMultiFormatReader(hints);
+      this.zxingReader.decodeFromVideoElement(this.videoElement, (result) => {
         if (!this.isScanning) return;
         if (result) {
           const text = result.getText()?.trim();

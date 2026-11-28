@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Receipt,
@@ -38,6 +38,7 @@ import {
 import { ScanButton } from '../components/ScanButton';
 import { ReceiptPrintModal } from '../components/ReceiptPrintModal';
 import { UsedPhoneTradeInModal } from '../components/UsedPhoneTradeInModal';
+import { extractIMEIFromRaw, playScanSuccessSound } from '../lib/scanner';
 import { getMoroccoDateString } from '../lib/dateUtils';
 import { GlassKpiCard, GoldInventoryBox3D } from '../components/GoldenGlassUI';
 
@@ -56,6 +57,8 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
 
   // Cart
   const [cart, setCart] = useState<SaleItem[]>([]);
+  const cartRef = useRef<SaleItem[]>([]);
+  cartRef.current = cart;
 
   // Customer Section
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | undefined>(undefined);
@@ -341,16 +344,21 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
     setCart(updated);
   };
 
-  // Instant Camera Scan in POS (Barcode, QR, or Phone IMEI)
+  // Instant Camera / USB Scanner Scan in POS (Barcode, QR, or Phone IMEI)
   const handlePosScan = (scannedCode: string, meta?: { isIMEI?: boolean; raw?: string }) => {
     const code = scannedCode.trim();
     if (!code) return;
+    const extractedImei = extractIMEIFromRaw(code);
+    const currentCart = cartRef.current;
 
-    // 1. Check if code matches a specific phone IMEI in stock
+    // 1. Check if code (or extracted 15-digit IMEI) matches a specific phone IMEI in stock
     for (const p of products) {
       if (p.category === 'phone' && p.imeiList) {
         const matchedImei = p.imeiList.find(
-          (im) => im.imei === code || (meta?.raw && im.imei === meta.raw.trim())
+          (im) =>
+            im.imei === code ||
+            (extractedImei.length === 15 && im.imei === extractedImei) ||
+            (meta?.raw && im.imei === meta.raw.trim())
         );
         if (matchedImei) {
           if (matchedImei.status !== 'in_stock') {
@@ -361,7 +369,7 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
             );
             return;
           }
-          if (cart.some((c) => c.imei === matchedImei.imei)) {
+          if (currentCart.some((c) => c.imei === matchedImei.imei)) {
             error(
               language === 'ar'
                 ? `هذا الهاتف (${matchedImei.imei}) موجود بالفعل في السلة!`
@@ -386,12 +394,12 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
             costPrice: p.purchasePrice,
             type: customerType === 'wholesale' ? 'wholesale' : 'retail',
           };
-          setCart((prev) => [...prev, newItem]);
-          success(
-            language === 'ar'
-              ? `${t.scanner.phoneWithIMEIFound} (${p.name} - ${matchedImei.imei})`
-              : `${t.scanner.phoneWithIMEIFound} (${p.name} - ${matchedImei.imei})`
-          );
+          setCart((prev) => {
+            if (prev.some((c) => c.imei === matchedImei.imei)) return prev;
+            return [...prev, newItem];
+          });
+          setProductSearch('');
+          success(`${t.scanner.phoneWithIMEIFound} (${p.name} - ${matchedImei.imei})`);
           return;
         }
       }
@@ -403,6 +411,7 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
     );
     if (matchedProduct) {
       handleAddToCart(matchedProduct);
+      setProductSearch('');
       return;
     }
 
@@ -412,13 +421,14 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
     );
     if (matchedByName) {
       handleAddToCart(matchedByName);
+      setProductSearch('');
       return;
     }
 
     // 4. Not found
     setProductSearch(code);
-    if (/^\d{15}$/.test(code) || meta?.isIMEI) {
-      error(`${t.scanner.imeiNotFound} (${code})`);
+    if (/^\d{15}$/.test(extractedImei) || meta?.isIMEI) {
+      error(`${t.scanner.imeiNotFound} (${extractedImei || code})`);
     } else {
       error(`${t.scanner.productNotFound} (${code})`);
     }
@@ -826,18 +836,53 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
                   <input
                     type="text"
                     value={productSearch}
-                    onChange={(e) => setProductSearch(e.target.value)}
-                    placeholder={language === 'ar' ? 'ابحث بالاسم أو الباركود أو IMEI...' : 'Scanner code-barres ou rechercher par nom, IMEI...'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setProductSearch(val);
+                      const trimmed = val.trim();
+                      if (/^\d{15}$/.test(trimmed)) {
+                        const matched = products.some(
+                          (p) =>
+                            p.category === 'phone' &&
+                            p.imeiList?.some((im) => im.imei === trimmed && im.status === 'in_stock')
+                        );
+                        if (matched) {
+                          playScanSuccessSound();
+                          handlePosScan(trimmed, { isIMEI: true });
+                        }
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && productSearch.trim()) {
+                        e.preventDefault();
+                        playScanSuccessSound();
+                        handlePosScan(productSearch);
+                      }
+                    }}
+                    placeholder={
+                      language === 'ar'
+                        ? 'امسح IMEI / باركود (أو ابحث بالاسم)...'
+                        : 'Scanner IMEI / code-barres ou chercher...'
+                    }
                     className="w-full bg-black/60 border border-yellow-500/25 rounded-full ps-10 pe-4 py-2.5 text-xs text-white placeholder-gray-400 focus:outline-hidden focus:border-[#FFD700]"
                   />
                 </div>
                 <ScanButton
-                  onScan={handlePosScan}
+                  onScan={(code, meta) => {
+                    const clean = extractIMEIFromRaw(code.trim()) || code.trim();
+                    setProductSearch(clean);
+                    handlePosScan(code, meta);
+                  }}
                   mode="any"
                   continuous={true}
                   variant="button"
-                  label={language === 'ar' ? '📷 مسح' : '📷 Scanner'}
+                  label={language === 'ar' ? 'مسح (Scan)' : 'Scan'}
                   title={t.scanner.scanBarcodeOrQR}
+                  helperText={
+                    language === 'ar'
+                      ? 'امسح IMEI الهاتف أو الباركود ليضاف فوراً إلى سلة البيع'
+                      : "Scannez l'IMEI du téléphone ou le code-barres pour l'ajouter au panier"
+                  }
                 />
               </div>
 
@@ -1108,20 +1153,24 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
                           </select>
                           <ScanButton
                             onScan={(scannedImei) => {
-                              const match = availableImeis.find((im) => im.imei === scannedImei.trim());
+                              const clean = extractIMEIFromRaw(scannedImei.trim());
+                              const match = availableImeis.find(
+                                (im) => im.imei === scannedImei.trim() || im.imei === clean
+                              );
                               if (match) {
                                 handleChangeItemImei(idx, match.imei);
                                 success(`IMEI ${match.imei} sélectionné !`);
                               } else {
                                 error(
                                   language === 'ar'
-                                    ? `الـ IMEI (${scannedImei}) غير متوفر لهذا الموديل في المخزون.`
-                                    : `L'IMEI (${scannedImei}) n'est pas en stock pour ce modèle.`
+                                    ? `الـ IMEI (${clean || scannedImei}) غير متوفر لهذا الموديل في المخزون.`
+                                    : `L'IMEI (${clean || scannedImei}) n'est pas en stock pour ce modèle.`
                                 );
                               }
                             }}
                             mode="imei"
-                            size="sm"
+                            variant="compact"
+                            label={language === 'ar' ? 'مسح (Scan)' : 'Scan'}
                           />
                         </div>
                       )}

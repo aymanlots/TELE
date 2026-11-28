@@ -74,32 +74,35 @@ export const RepairTrackerPublicView: React.FC<RepairTrackerPublicViewProps> = (
         }
       }
 
-      // 2. Check Supabase cloud if configured & online
+      // 2. Check Firebase Firestore cloud if online
       if (targetNo && typeof navigator !== 'undefined' && navigator.onLine) {
         try {
-          const { supabase } = await import('../lib/supabaseSync');
-          if (supabase) {
-            const { data: cloudRow } = await supabase
-              .from('repairs')
-              .select('*')
-              .eq('repair_number', targetNo)
-              .maybeSingle();
-            if (cloudRow) {
+          const { firestore } = await import('../firebase');
+          const { collectionGroup, query, where, getDocs, limit } = await import('firebase/firestore');
+          const q = query(
+            collectionGroup(firestore, 'repairs'),
+            where('repairNumber', '==', targetNo),
+            limit(1)
+          );
+          const snap = await getDocs(q);
+          if (!snap.empty) {
+            const cloudRow = snap.docs[0].data();
+            if (cloudRow && !cloudRow.deleted_at) {
               setData({
-                r: cloudRow.repair_number || targetNo,
-                c: cloudRow.customer_name || decoded?.c || 'زبون المحل',
-                p: cloudRow.customer_phone || decoded?.p,
+                r: cloudRow.repairNumber || targetNo,
+                c: cloudRow.customerName || decoded?.c || 'زبون المحل',
+                p: cloudRow.customerPhone || decoded?.p,
                 d: `${cloudRow.brand || ''} ${cloudRow.model || ''}`.trim() || decoded?.d || '',
                 i: cloudRow.issue || decoded?.i || '',
                 s: (cloudRow.status as RepairStatus) || decoded?.s || 'pending',
-                t: Number(cloudRow.agreed_price ?? decoded?.t ?? 0),
-                a: Number(cloudRow.deposit_amount ?? decoded?.a ?? 0),
+                t: Number(cloudRow.agreedPrice ?? decoded?.t ?? 0),
+                a: Number(cloudRow.depositAmount ?? decoded?.a ?? 0),
                 m:
                   cloudRow.status === 'delivered'
                     ? 0
-                    : Number(cloudRow.remaining_amount ?? decoded?.m ?? 0),
-                dt: cloudRow.intake_date || decoded?.dt || '',
-                ed: cloudRow.expected_delivery_date || decoded?.ed,
+                    : Number(cloudRow.remainingAmount ?? decoded?.m ?? 0),
+                dt: cloudRow.intakeDate || decoded?.dt || '',
+                ed: cloudRow.expectedDeliveryDate || decoded?.ed,
                 sn: decoded?.sn || settings.storeName || 'Golden Phone Shop',
                 sp: decoded?.sp || settings.phone || '',
               });
@@ -110,7 +113,9 @@ export const RepairTrackerPublicView: React.FC<RepairTrackerPublicViewProps> = (
               return;
             }
           }
-        } catch {}
+        } catch (err) {
+          console.warn('Firestore repair lookup notice:', err);
+        }
       }
 
       // 3. Fallback to QR encoded payload

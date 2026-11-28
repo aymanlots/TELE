@@ -990,25 +990,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                         {bar.valueStr}
                       </span>
 
-                      {/* 3D Bar Container (No blinding yellow glow) */}
+                      {/* 3D Bar Container */}
                       <div
                         className="w-full max-w-[48px] rounded-t-lg rounded-b-sm relative overflow-hidden transition-all duration-300"
                         style={
                           isZero
                             ? {
                                 height: '4px',
-                                background: 'rgba(245, 158, 11, 0.25)',
-                                borderTop: '1px solid rgba(251, 191, 36, 0.45)',
+                                background: 'rgba(245, 158, 11, 0.35)',
+                                borderTop: '1px solid rgba(217, 119, 6, 0.55)',
                               }
                             : {
                                 height: `${bar.heightPx}px`,
                                 background: bar.isHero
-                                  ? 'linear-gradient(180deg, #FCD34D 0%, #F59E0B 60%, #B45309 100%)'
-                                  : 'linear-gradient(180deg, rgba(251,191,36,0.55) 0%, rgba(217,119,6,0.45) 65%, rgba(120,53,15,0.65) 100%)',
-                                borderTop: '1.5px solid rgba(254, 243, 199, 0.85)',
-                                borderLeft: '1px solid rgba(251, 191, 36, 0.45)',
+                                  ? 'linear-gradient(180deg, #FDE047 0%, #F59E0B 55%, #B45309 100%)'
+                                  : 'linear-gradient(180deg, #FBBF24 0%, #D97706 65%, #92400E 100%)',
+                                borderTop: '1.5px solid rgba(254, 243, 199, 0.9)',
+                                borderLeft: '1px solid rgba(251, 191, 36, 0.55)',
                                 borderRight: '1px solid rgba(180, 83, 9, 0.45)',
-                                boxShadow: '0 6px 16px rgba(0,0,0,0.55)',
+                                boxShadow: '0 4px 12px rgba(180, 83, 9, 0.22)',
                               }
                         }
                       />

@@ -1,6 +1,7 @@
 import { doc, getDoc, setDoc, updateDoc, collection, query, where, getDocs } from 'firebase/firestore';
-import { firestore, normalizeShopPhoneNumber, resolvedFirebaseConfig } from '../firebase';
+import { firestore, normalizeShopPhoneNumber, resolvedFirebaseConfig, ensureFirebaseAuth } from '../firebase';
 import { getStoreSettings, saveStoreSettings } from '../db';
+import { hashPinPBKDF2, verifyPinPBKDF2 } from './cryptoUtils';
 
 export const LOCAL_GMAIL_SMTP_KEY = 'golden_shop_gmail_smtp_config';
 
@@ -409,9 +410,10 @@ export async function sendEmailOtp(params: SendEmailOtpParams): Promise<SendEmai
 
   if (nodemailerDelivered) {
     try {
+      const otpHash = await hashPinPBKDF2(otpCode);
       await setDoc(otpDocRef, {
         email: cleanEmail,
-        otp: otpCode,
+        otpHash,
         type: params.type,
         storeName: params.storeName || 'المحل الذهبي',
         userName: params.userName || '',
@@ -439,9 +441,10 @@ export async function sendEmailOtp(params: SendEmailOtpParams): Promise<SendEmai
   const fbMail = await dispatchViaFirebaseOfficialMailer(cleanEmail, otpCode);
   if (fbMail.delivered) {
     try {
+      const otpHash = await hashPinPBKDF2(otpCode);
       await setDoc(otpDocRef, {
         email: cleanEmail,
-        otp: otpCode,
+        otpHash,
         type: params.type,
         storeName: params.storeName || 'المحل الذهبي',
         userName: params.userName || '',
@@ -535,8 +538,15 @@ export async function verifyEmailOtp(params: VerifyEmailOtpParams): Promise<{
       };
     }
 
-    // Check code match
-    if (String(data.otp).trim() !== cleanCode) {
+    // Check code match using PBKDF2 hash or legacy plaintext
+    let isCodeValid = false;
+    if (data.otpHash) {
+      isCodeValid = await verifyPinPBKDF2(cleanCode, String(data.otpHash));
+    } else if (data.otp) {
+      isCodeValid = String(data.otp).trim() === cleanCode;
+    }
+
+    if (!isCodeValid) {
       await updateDoc(otpDocRef, {
         attempts: (data.attempts || 0) + 1,
       }).catch(() => {});
@@ -747,10 +757,12 @@ export async function updateShopPasswordInDb(
   }
 
   try {
+    const hashedPass = await hashPinPBKDF2(cleanPass);
     await setDoc(
       doc(firestore, 'shops', cleanPhone),
       {
-        pinCode: cleanPass,
+        pinCode: hashedPass,
+        pinCodeHash: hashedPass,
         updated_at: new Date().toISOString(),
         ...(verifiedEmail
           ? {
@@ -767,6 +779,7 @@ export async function updateShopPasswordInDb(
   }
 
   try {
+    const hashedPass = await hashPinPBKDF2(cleanPass);
     const setRef = doc(firestore, 'shops', cleanPhone, 'settings', 'store_settings');
     const setSnap = await getDoc(setRef);
     const existingVal = setSnap.exists() ? setSnap.data()?.value || {} : {};
@@ -775,7 +788,8 @@ export async function updateShopPasswordInDb(
       {
         value: {
           ...existingVal,
-          pinCode: cleanPass,
+          pinCode: hashedPass,
+          pinCodeHash: hashedPass,
           ...(verifiedEmail ? { adminEmail: normalizeEmail(verifiedEmail), emailVerified: true } : {}),
         },
         updated_at: new Date().toISOString(),

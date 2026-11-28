@@ -353,13 +353,13 @@ export const ar = {
     autoLockNever: "معطل",
     changeCodeBtn: "تغيير الكود",
     changeCodeTitle: "تغيير كود الدخول",
-    currentCodeLabel: "الكود الحالي (6 أرقام)",
-    newCodeLabel: "الكود الجديد (6 أرقام)",
+    currentCodeLabel: "الكود الحالي",
+    newCodeLabel: "الكود الجديد (4 أرقام أو أكثر)",
     confirmCodeLabel: "تأكيد الكود الجديد",
     codeChangedSuccess: "تم تغيير كود الدخول بنجاح.",
     wrongCurrentCode: "الكود الحالي غير صحيح.",
     codeMismatch: "الكود الجديد وتأكيد الكود غير متطابقين.",
-    invalidCodeFormat: "يرجى إدخال كود مكون من 6 أرقام.",
+    invalidCodeFormat: "يرجى إدخال كود مكون من 4 أرقام أو أحرف على الأقل.",
   },
 
   // Repair Workshop (ورشة الإصلاح)

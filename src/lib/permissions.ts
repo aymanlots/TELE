@@ -72,6 +72,7 @@ const ADMIN_ALLOWED_TABS: AppTab[] = [
   'suppliers',
   'warranty',
   'settings',
+  'platform-admin',
 ];
 
 // العامل (Employee): كيدخل غير لأقسام الخدمة والستوك بدون لوحة القيادة المالية أو التقارير أو المصاريف أو الإعدادات

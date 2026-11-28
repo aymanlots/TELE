@@ -294,6 +294,8 @@ export const UsedPhoneTradeInModal: React.FC<UsedPhoneTradeInModalProps> = ({
               />
               <ScanButton
                 mode="imei"
+                variant="compact"
+                label={isAr ? 'مسح IMEI' : 'Scanner IMEI'}
                 onScan={(code) => setImei(code.replace(/\D/g, '').slice(0, 15))}
               />
             </div>

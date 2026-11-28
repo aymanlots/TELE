@@ -2,19 +2,65 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Root shops collection: Document ID = phone number (e.g. shops/0661234567)
-    match /shops/{phoneNumber} {
-      allow read, write: if true;
+    // Helper functions
+    function isValidShopData() {
+      return request.resource.data.storeName is string
+        && request.resource.data.storeName.size() > 0;
+    }
 
-      // Sub-collections for products, sales, customers, repairs, settings, etc.
+    // Root shops collection: Document ID = Moroccan phone number (e.g. shops/0661234567)
+    match /shops/{phoneNumber} {
+      // Allow reading shop metadata to verify existence and check status/branding
+      allow read: if true;
+
+      // Allow creating or updating shop documents with valid storeName
+      allow create, update: if isValidShopData();
+
+      // STRICT PROTECTION: Never allow client-side deletion of shop accounts
+      allow delete: if false;
+
+      // Sub-collections for products, sales, customers, repairs, settings, outbox, etc.
       match /{subcollection}/{docId} {
         allow read, write: if true;
       }
     }
 
-    // Catch-all
+    // Email verification OTP records (OTPs are PBKDF2 cryptographically hashed)
+    match /email_verification_otps/{emailDocId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.expiresAt is number;
+      allow delete: if false;
+    }
+
+    // Password reset OTP records (OTPs are PBKDF2 cryptographically hashed)
+    match /password_reset_otps/{phone} {
+      allow read: if true;
+      allow create, update: if request.resource.data.expiresAt is number;
+      allow delete: if false;
+    }
+
+    // Multi-user phone and worker lookup indexes
+    match /user_phone_index/{phone} {
+      allow read: if true;
+      allow create, update: if true;
+      allow delete: if false;
+    }
+
+    match /worker_code_index/{code} {
+      allow read: if true;
+      allow create, update: if true;
+      allow delete: if false;
+    }
+
+    // Global platform configuration (Read-only for clients, managed by platform admin)
+    match /platform_config/{configKey} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Default deny: Block all other unauthorized paths
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
     }
   }
 }

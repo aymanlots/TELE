@@ -133,23 +133,96 @@ function buildEmailHtml(params: {
   `;
 }
 
+// In-memory rate limiting for OTP dispatch (prevents abuse, spam, and quota exhaustion)
+interface RateLimitEntry {
+  lastSentAt: number;
+  countInWindow: number;
+  windowStart: number;
+}
+const ipRateLimits = new Map<string, RateLimitEntry>();
+const emailRateLimits = new Map<string, RateLimitEntry>();
+
+// Clean up stale entries every 15 minutes to prevent memory leaks
+setInterval(() => {
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  for (const [key, entry] of ipRateLimits.entries()) {
+    if (now - entry.windowStart > windowMs) ipRateLimits.delete(key);
+  }
+  for (const [key, entry] of emailRateLimits.entries()) {
+    if (now - entry.windowStart > windowMs) emailRateLimits.delete(key);
+  }
+}, 15 * 60 * 1000);
+
+function checkRateLimit(key: string, store: Map<string, RateLimitEntry>, maxRequests = 3, cooldownMs = 60000, windowMs = 600000): { allowed: boolean; retryAfterSeconds: number; error?: string } {
+  const now = Date.now();
+  const entry = store.get(key);
+
+  if (!entry) {
+    store.set(key, { lastSentAt: now, countInWindow: 1, windowStart: now });
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+
+  // 1. Check cooldown (min 60s between requests)
+  const timeSinceLast = now - entry.lastSentAt;
+  if (timeSinceLast < cooldownMs) {
+    const retryAfter = Math.ceil((cooldownMs - timeSinceLast) / 1000);
+    return {
+      allowed: false,
+      retryAfterSeconds: retryAfter,
+      error: `حماية Rate Limit: يرجى الانتظار ${retryAfter} ثانية قبل إعادة إرسال الكود.`,
+    };
+  }
+
+  // 2. Check window
+  if (now - entry.windowStart > windowMs) {
+    store.set(key, { lastSentAt: now, countInWindow: 1, windowStart: now });
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+
+  if (entry.countInWindow >= maxRequests) {
+    const retryAfter = Math.ceil((windowMs - (now - entry.windowStart)) / 1000);
+    const mins = Math.ceil(retryAfter / 60);
+    return {
+      allowed: false,
+      retryAfterSeconds: retryAfter,
+      error: `حماية Rate Limit: لقد تجاوزت الحد الأقصى (${maxRequests} محاولات خلال 10 دقائق). يرجى المحاولة بعد ${mins} دقائق.`,
+    };
+  }
+
+  entry.countInWindow += 1;
+  entry.lastSentAt = now;
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
 async function startServer() {
   const app = express();
-  app.use(express.json());
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '1mb' }));
+
+  // Security response headers
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('X-XSS-Protection', '1; mode=block');
+    next();
+  });
 
   // Health check endpoint
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       status: 'ok',
-      service: 'Golden Shop Nodemailer Backend',
+      service: 'Golden Shop Secure Nodemailer Backend',
       time: new Date().toISOString(),
       gmailConfigured: Boolean(process.env.GMAIL_APP_PASSWORD),
     });
   });
 
-  // Send Email OTP endpoint via Nodemailer & Gmail App Password
+  // Send Email OTP endpoint via Nodemailer & Gmail App Password with Rate Limiting
   app.post('/api/send-email-otp', async (req: Request, res: Response) => {
     try {
+      const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+
       const {
         to,
         otp,
@@ -169,6 +242,20 @@ async function startServer() {
       const cleanEmail = to.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         res.status(400).json({ success: false, error: 'صيغة البريد الإلكتروني غير صحيحة' });
+        return;
+      }
+
+      // Check IP-based rate limit
+      const ipCheck = checkRateLimit(`ip_${clientIp}`, ipRateLimits, 5, 45000, 600000);
+      if (!ipCheck.allowed) {
+        res.status(429).json({ success: false, error: ipCheck.error, retryAfterSeconds: ipCheck.retryAfterSeconds });
+        return;
+      }
+
+      // Check Email-based rate limit
+      const emailCheck = checkRateLimit(`email_${cleanEmail}`, emailRateLimits, 3, 60000, 600000);
+      if (!emailCheck.allowed) {
+        res.status(429).json({ success: false, error: emailCheck.error, retryAfterSeconds: emailCheck.retryAfterSeconds });
         return;
       }
 

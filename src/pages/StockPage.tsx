@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Boxes,
@@ -102,9 +102,13 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
 
   // IMEI state for phones
   const [formImeiList, setFormImeiList] = useState<IMEIItem[]>([]);
+  const formImeiListRef = useRef<IMEIItem[]>([]);
+  formImeiListRef.current = formImeiList;
+  const singleImeiInputRef = useRef<HTMLInputElement | null>(null);
   const [singleImeiInput, setSingleImeiInput] = useState('');
   const [multiImeiInput, setMultiImeiInput] = useState('');
   const [showMultiImeiModal, setShowMultiImeiModal] = useState(false);
+  const [unmatchedScannedCode, setUnmatchedScannedCode] = useState<{ code: string; isImei: boolean } | null>(null);
 
   // Live queries from Dexie
   const products =
@@ -231,32 +235,86 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
     }
   };
 
-  // Handle single IMEI add
-  const handleAddSingleImei = async () => {
-    const imei = singleImeiInput.trim();
-    if (!imei) return;
+  // Handle single IMEI add (works for both manual/Add click and USB barcode gun Enter)
+  const addImeiToFormList = async (rawCode: string): Promise<boolean> => {
+    const imei = rawCode.replace(/\D/g, '').slice(0, 15);
+    if (!imei) return false;
 
     if (imei.length !== 15 || !/^\d{15}$/.test(imei)) {
       error(t.stock.invalidImeiLength);
-      return;
+      return false;
     }
 
-    // Check duplicate in current form
-    if (formImeiList.some((i) => i.imei === imei)) {
+    // Check duplicate against latest ref state
+    if (formImeiListRef.current.some((i) => i.imei === imei)) {
       error(t.stock.duplicateImeiError);
-      return;
+      return false;
     }
 
     // Check duplicate across DB
     const isUnique = await checkImeiUnique(imei, editingProduct?.id);
     if (!isUnique) {
       error(t.stock.duplicateImeiError);
-      return;
+      return false;
     }
 
-    const updated = [...formImeiList, { imei, status: 'in_stock' as const }];
-    setFormImeiList(updated);
+    setFormImeiList((prev) => {
+      if (prev.some((i) => i.imei === imei)) return prev;
+      return [...prev, { imei, status: 'in_stock' as const }];
+    });
     setSingleImeiInput('');
+    return true;
+  };
+
+  const handleAddSingleImei = async () => {
+    const ok = await addImeiToFormList(singleImeiInput);
+    if (ok) {
+      success(`IMEI ${singleImeiInput.trim()} ${isAr ? 'تمت إضافته!' : 'ajouté !'}`);
+    }
+    singleImeiInputRef.current?.focus();
+  };
+
+  const handleStockCodeScan = (scannedCode: string) => {
+    const code = scannedCode.trim();
+    if (!code) return;
+    setSearch(code);
+    const q = code.toLowerCase();
+    const matched = products.find(
+      (p) =>
+        (p.barcode && p.barcode.toLowerCase() === q) ||
+        (p.imeiList && p.imeiList.some((im) => im.imei === code)) ||
+        p.name.toLowerCase() === q ||
+        `prod-${p.id}` === q ||
+        String(p.id) === code
+    );
+    if (matched) {
+      setUnmatchedScannedCode(null);
+      handleOpenEdit(matched);
+      success(
+        isAr
+          ? `تم فتح صفحة المنتج: ${matched.name}`
+          : `Fiche produit ouverte : ${matched.name}`
+      );
+    } else {
+      const digitsOnly = code.replace(/\D/g, '');
+      const isImei = /^\d{15}$/.test(digitsOnly);
+      setUnmatchedScannedCode({
+        code: isImei ? digitsOnly : code,
+        isImei,
+      });
+    }
+  };
+
+  const handleOpenAddFromScanned = (code: string, isImei: boolean) => {
+    resetForm();
+    if (isImei) {
+      setFormCategory('phone');
+      setFormImeiList([{ imei: code, status: 'in_stock' }]);
+    } else {
+      setFormBarcode(code);
+    }
+    setUnmatchedScannedCode(null);
+    setIsEditModalOpen(true);
   };
 
   // Handle multi IMEI paste
@@ -537,33 +595,22 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
               <input
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={language === 'ar' ? 'ابحث بالاسم أو الباركود أو IMEI...' : 'Nom, IMEI, code-barres...'}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  if (!e.target.value.trim()) setUnmatchedScannedCode(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && search.trim()) {
+                    e.preventDefault();
+                    handleStockCodeScan(search);
+                  }
+                }}
+                placeholder={language === 'ar' ? 'ابحث أو امسح الباركود / IMEI...' : 'Nom, IMEI, code-barres...'}
                 className="w-full bg-black/60 border border-yellow-500/25 rounded-full ps-10 pe-4 py-2.5 text-xs text-white placeholder-gray-400 focus:outline-hidden focus:border-[#FFD700]"
               />
             </div>
             <ScanButton
-              onScan={(scannedCode) => {
-                const code = scannedCode.trim();
-                setSearch(code);
-                const q = code.toLowerCase();
-                const matched = products.find(
-                  (p) =>
-                    (p.barcode && p.barcode.toLowerCase() === q) ||
-                    (p.imeiList && p.imeiList.some((im) => im.imei === code)) ||
-                    p.name.toLowerCase() === q ||
-                    `prod-${p.id}` === q ||
-                    String(p.id) === code
-                );
-                if (matched) {
-                  handleOpenEdit(matched);
-                  success(
-                    language === 'ar'
-                      ? `تم فتح صفحة المنتج: ${matched.name}`
-                      : `Fiche produit ouverte : ${matched.name}`
-                  );
-                }
-              }}
+              onScan={handleStockCodeScan}
               mode="any"
               variant="compact"
               label={language === 'ar' ? '📷 مسح' : '📷 Scanner'}
@@ -669,6 +716,45 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
             </button>
           ))}
         </div>
+
+        {/* Unmatched Scanned Code Banner: 1-Click Add Product with Scanned IMEI/Barcode */}
+        {unmatchedScannedCode && (
+          <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/50 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-amber-200 font-bold">
+              <Smartphone className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                {isAr
+                  ? `${unmatchedScannedCode.isImei ? 'كود IMEI' : 'الباركود'} (${unmatchedScannedCode.code}) غير مسجل في المخزون بعد.`
+                  : `${unmatchedScannedCode.isImei ? 'IMEI' : 'Code-barres'} (${unmatchedScannedCode.code}) introuvable dans le stock.`}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleOpenAddFromScanned(unmatchedScannedCode.code, unmatchedScannedCode.isImei)}
+                className="px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-neutral-950 font-black flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>
+                  {isAr
+                    ? unmatchedScannedCode.isImei
+                      ? 'إضافة هاتف جديد بهذا الـ IMEI'
+                      : 'إضافة منتوج جديد بهذا الباركود'
+                    : unmatchedScannedCode.isImei
+                    ? 'Ajouter un téléphone avec cet IMEI'
+                    : 'Créer un produit avec ce code'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setUnmatchedScannedCode(null)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Product Content: Grid View or Glassmorphism Table View */}
@@ -1252,11 +1338,13 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
                 />
                 <ScanButton
                   onScan={(code) => {
-                    setFormBarcode(code.trim());
-                    success(`${t.scanner.scanSuccess}: ${code.trim()}`);
+                    const clean = code.trim();
+                    setFormBarcode(clean);
+                    success(`${t.scanner.scanSuccess}: ${clean}`);
                   }}
                   mode="barcode"
-                  size="md"
+                  variant="compact"
+                  label={isAr ? 'مسح (Scan)' : 'Scan'}
                 />
               </div>
             </div>
@@ -1301,15 +1389,20 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
 
           {/* Special IMEI Management Section for Phones */}
           {formCategory === 'phone' && (
-            <div className="p-4 rounded-xl bg-neutral-950/70 border border-neutral-800 space-y-3 mt-4">
-              <div className="flex items-center justify-between">
+            <div className="p-4 rounded-xl bg-neutral-950/70 border border-amber-500/35 space-y-3 mt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h4 className="font-bold text-amber-400 flex items-center gap-1.5">
+                  <h4 className="font-bold text-amber-400 flex items-center gap-2">
                     <Smartphone className="w-4 h-4" />
                     <span>{t.stock.imeiManagement}</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                      {formImeiList.filter((i) => i.status === 'in_stock').length} {isAr ? 'في المخزون' : 'en stock'}
+                    </span>
                   </h4>
                   <p className="text-[11px] text-neutral-400 mt-0.5">
-                    {t.stock.imeiHelper}
+                    {isAr
+                      ? 'امسح كودات IMEI بالكاميرا (متواصل للدفعات) أو بسكانير USB — كل هاتف يُحسب أوتوماتيكياً.'
+                      : 'Scannez en continu par caméra ou douchette USB : chaque IMEI est ajouté directement.'}
                   </p>
                 </div>
                 <button
@@ -1321,46 +1414,69 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
                 </button>
               </div>
 
-              {/* Single IMEI input row */}
-              <div className="flex items-center gap-2">
+              {/* Single IMEI input row with Prominent Continuous Camera Scan + USB Enter Auto-Add */}
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                 <input
+                  ref={singleImeiInputRef}
                   type="text"
                   maxLength={15}
                   value={singleImeiInput}
                   onChange={(e) => setSingleImeiInput(e.target.value.replace(/\D/g, ''))}
-                  placeholder="359876543210123 (15 chiffres)"
-                  className="flex-1 bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono tracking-wider focus:outline-hidden focus:border-amber-500/50"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddSingleImei();
+                    }
+                  }}
+                  placeholder={isAr ? 'امسح بسكانير USB أو اكتب 15 رقماً...' : 'Scan douchette USB ou 15 chiffres...'}
+                  className="flex-1 min-w-[180px] bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono tracking-wider focus:outline-hidden focus:border-amber-500/50"
                 />
                 <ScanButton
                   onScan={async (scannedCode) => {
-                    const imei = scannedCode.trim();
+                    const imei = scannedCode.replace(/\D/g, '').slice(0, 15);
+                    setSingleImeiInput(imei);
                     if (imei.length !== 15 || !/^\d{15}$/.test(imei)) {
-                      setSingleImeiInput(imei.replace(/\D/g, '').slice(0, 15));
                       error(t.stock.invalidImeiLength);
                       return;
                     }
-                    if (formImeiList.some((i) => i.imei === imei)) {
-                      error(t.stock.duplicateImeiError);
+                    const ok = await addImeiToFormList(imei);
+                    if (ok) {
+                      success(`IMEI ${imei} ${isAr ? 'تمت إضافته!' : 'ajouté !'}`);
+                    }
+                  }}
+                  mode="imei"
+                  continuous={false}
+                  variant="compact"
+                  label={isAr ? 'مسح (Scan)' : 'Scan'}
+                />
+                <ScanButton
+                  onScan={async (scannedCode) => {
+                    const imei = scannedCode.replace(/\D/g, '').slice(0, 15);
+                    setSingleImeiInput(imei);
+                    if (imei.length !== 15 || !/^\d{15}$/.test(imei)) {
+                      error(t.stock.invalidImeiLength);
                       return;
                     }
-                    const isUnique = await checkImeiUnique(imei, editingProduct?.id);
-                    if (!isUnique) {
-                      error(t.stock.duplicateImeiError);
-                      return;
+                    const ok = await addImeiToFormList(imei);
+                    if (ok) {
+                      success(`IMEI ${imei} ${isAr ? 'تمت إضافته!' : 'ajouté !'}`);
                     }
-                    setFormImeiList((prev) => [...prev, { imei, status: 'in_stock' }]);
-                    setSingleImeiInput('');
-                    success(`IMEI ${imei} ${language === 'ar' ? 'تمت إضافته!' : 'ajouté !'}`);
                   }}
                   mode="imei"
                   continuous={true}
-                  size="md"
+                  variant="button"
+                  label={isAr ? 'مسح متواصل (Lot)' : 'Scan Lot'}
+                  helperText={
+                    isAr
+                      ? 'امسح علب الهواتف واحدة تلو الأخرى؛ يتم تسجيل كل IMEI تلقائياً بدون إغلاق الكاميرا'
+                      : 'Scannez plusieurs boîtes à la suite ; chaque IMEI est ajouté automatiquement'
+                  }
                 />
                 <button
                   type="button"
                   onClick={handleAddSingleImei}
                   disabled={singleImeiInput.trim().length !== 15}
-                  className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-neutral-950 font-bold rounded-lg transition"
+                  className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-neutral-950 font-bold rounded-lg transition shrink-0"
                 >
                   {t.stock.addImei}
                 </button>
@@ -1436,9 +1552,24 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
         maxWidth="md"
       >
         <div className="space-y-3 text-xs">
-          <p className="text-neutral-400">
-            Collez un numéro IMEI de 15 chiffres par ligne. Les doublons et numéros invalides seront ignorés.
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-neutral-400">
+              {isAr
+                ? 'ألصق أو امسح بالكاميرا أرقام IMEI (15 رقماً في كل سطر).'
+                : 'Collez ou scannez des numéros IMEI de 15 chiffres par ligne.'}
+            </p>
+            <ScanButton
+              mode="imei"
+              continuous={true}
+              variant="compact"
+              label={isAr ? 'مسح (Scan)' : 'Scan'}
+              onScan={(code) => {
+                const clean = code.replace(/\D/g, '').slice(0, 15);
+                if (!clean) return;
+                setMultiImeiInput((prev) => (prev.trim() ? `${prev.trim()}\n${clean}` : clean));
+              }}
+            />
+          </div>
           <textarea
             rows={8}
             value={multiImeiInput}

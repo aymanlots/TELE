@@ -1,5 +1,20 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { db, getStoreSettings, saveStoreSettings, getOrCreateImmutableTrialEndDate } from '../db';
+import { doc, setDoc } from 'firebase/firestore';
+import {
+  db,
+  getStoreSettings,
+  saveStoreSettings,
+  getOrCreateImmutableTrialEndDate,
+  setImmutableTrialEndDate,
+  getCurrentShopId,
+} from '../db';
+import {
+  firestore,
+  getActiveShopPhoneNumber,
+  ensureFirebaseAuth,
+  handleFirestoreError,
+  OperationType,
+} from '../firebase';
 import {
   PlanTier,
   SubscriptionType,
@@ -170,17 +185,96 @@ export const LicensePlanProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
   const [upgradeContext, setUpgradeContext] = useState<UpgradeContextInfo | null>(null);
 
+  const syncSubscriptionToFirestore = useCallback(async (updated: StoreSettings) => {
+    const phone = getActiveShopPhoneNumber() || updated.shopId || getCurrentShopId();
+    if (!phone || phone === 'default') return;
+    const path = `shops/${phone}`;
+    try {
+      await ensureFirebaseAuth();
+      const endsAtIso = updated.subscriptionEndsAt
+        ? `${updated.subscriptionEndsAt.slice(0, 10)}T23:59:59.000Z`
+        : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      await setDoc(
+        doc(firestore, 'shops', phone),
+        {
+          storeName: updated.storeName?.trim() || 'المحل الذهبي',
+          status: 'active',
+          suspended: false,
+          subscriptionStatus: updated.subscriptionStatus || 'active',
+          subscriptionPlan: updated.planTier || 'pro',
+          subscriptionExpiresAt: endsAtIso,
+          updated_at: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }, []);
+
   const loadSettings = useCallback(async () => {
     try {
-      const s = await getStoreSettings();
+      let s = await getStoreSettings();
+      const shopKey = getActiveShopPhoneNumber() || s.shopId || getCurrentShopId() || 'default';
+      const extMarkerKey = `golden_shop_ext_2026_11_applied_${shopKey}`;
+      let alreadyExtended = false;
+      try {
+        alreadyExtended = localStorage.getItem(extMarkerKey) === '1';
+      } catch {}
+
+      if (!alreadyExtended) {
+        const currentEnd = s.subscriptionEndsAt || getOrCreateImmutableTrialEndDate();
+        const remaining =
+          s.subscriptionType === 'lifetime' ? null : calculateDaysRemaining(currentEnd);
+        const expiredNow =
+          s.subscriptionStatus === 'expired' ||
+          (s.subscriptionType !== 'lifetime' && remaining !== null && remaining <= 5);
+
+        if (expiredNow) {
+          const target = new Date();
+          target.setDate(target.getDate() + 30);
+          const plus30Date = target.toISOString().slice(0, 10);
+          const tier: PlanTier = s.planTier || 'pro';
+          s = {
+            ...s,
+            planTier: tier,
+            subscriptionType: 'monthly',
+            subscriptionStatus: 'active',
+            subscriptionEndsAt: plus30Date,
+            planName:
+              tier === 'pro'
+                ? 'النسخة الاحترافية الشاملة PRO VIP'
+                : 'النسخة العادية (Standard)',
+            licenseKey:
+              s.licenseKey && s.licenseKey !== 'TRIAL-30DAYS-FREE'
+                ? s.licenseKey
+                : 'GOLD-PRO-30D-EXT',
+          };
+          setImmutableTrialEndDate(plus30Date);
+          await saveStoreSettings(s);
+          try {
+            localStorage.setItem(extMarkerKey, '1');
+          } catch {}
+          syncSubscriptionToFirestore(s).catch(() => {});
+          setIsUpgradeModalOpen(false);
+        }
+      }
+
       setSettings(s);
     } catch {
       // fallback
     }
-  }, []);
+  }, [syncSubscriptionToFirestore]);
 
   useEffect(() => {
     loadSettings();
+    const handleSettingsUpdated = () => {
+      loadSettings();
+    };
+    window.addEventListener('golden_shop_settings_updated', handleSettingsUpdated);
+    return () => {
+      window.removeEventListener('golden_shop_settings_updated', handleSettingsUpdated);
+    };
   }, [loadSettings]);
 
   // Secret keyboard shortcut (Ctrl + Shift + M) for the reseller/developer
@@ -285,10 +379,14 @@ export const LicensePlanProvider: React.FC<{ children: React.ReactNode }> = ({ c
         ...current,
         ...patch,
       };
+      if (updated.subscriptionEndsAt) {
+        setImmutableTrialEndDate(updated.subscriptionEndsAt);
+      }
       await saveStoreSettings(updated);
       setSettings(updated);
+      syncSubscriptionToFirestore(updated).catch(() => {});
     },
-    []
+    [syncSubscriptionToFirestore]
   );
 
   // Generate an authentic License Activation Key (Only Monthly 30D, Annual 365D, or Lifetime LIFE)

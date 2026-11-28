@@ -9,6 +9,8 @@ import { UserRole, AppTab, AdminApprovalRequest } from '../types';
 import {
   setSessionPinSecret,
   generateUUID,
+  hashPinPBKDF2,
+  verifyPinPBKDF2,
 } from './cryptoUtils';
 import {
   Permission,
@@ -23,8 +25,9 @@ import {
   clearActiveShopPhoneNumber,
   normalizeShopPhoneNumber,
   firestore,
+  ensureFirebaseAuth,
 } from '../firebase';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import { initFirebaseSync, stopRealtimeSync } from './firebaseSync';
 import {
   createAndSendPasswordResetOtp,
@@ -99,6 +102,12 @@ interface AccessAuthContextType {
   lock: () => void;
   autoLockMinutes: number;
   setAutoLockMinutesState: (mins: number) => void;
+  accountSuspendedNotice: {
+    suspended: boolean;
+    reason?: string;
+    message?: string;
+  } | null;
+  clearSuspensionNotice: () => void;
   // Legacy / convenience helpers
   setupInitialPin: (newPin: string) => Promise<{ success: boolean; error?: string }>;
   verifyPin: (pin: string, role?: UserRole) => Promise<{ success: boolean; remainingAttempts: number; lockedOut: boolean }>;
@@ -218,6 +227,10 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const [userRole, setUserRoleState] = useState<UserRole>(() => {
     try {
+      const isWorkerSession = localStorage.getItem('golden_shop_worker_session') === 'true';
+      if (isWorkerSession) {
+        return 'employee';
+      }
       const saved = localStorage.getItem(STORAGE_KEYS.USER_ROLE) as UserRole | null;
       return normalizeRole(saved || 'owner');
     } catch {
@@ -226,7 +239,9 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   });
 
   const setUserRole = useCallback((role: UserRole, customName?: string, customId?: string) => {
-    const normalized = normalizeRole(role);
+    const isWorkerSession = localStorage.getItem('golden_shop_worker_session') === 'true';
+    const effectiveRole = isWorkerSession ? 'employee' : role;
+    const normalized = normalizeRole(effectiveRole);
     setUserRoleState(normalized);
     try {
       localStorage.setItem(STORAGE_KEYS.USER_ROLE, normalized);
@@ -239,7 +254,39 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [failedAttempts, setFailedAttempts] = useState<number>(0);
   const [lockoutSecondsLeft, setLockoutSecondsLeft] = useState<number>(0);
   const [autoLockMinutes, setAutoLockMinutesState] = useState<number>(DEFAULT_AUTO_LOCK_MINUTES);
+  const [accountSuspendedNotice, setAccountSuspendedNotice] = useState<{
+    suspended: boolean;
+    reason?: string;
+    message?: string;
+  } | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
+
+  const clearSuspensionNotice = useCallback(() => {
+    setAccountSuspendedNotice(null);
+  }, []);
+
+  useEffect(() => {
+    const handleSuspendedEvent = (e: any) => {
+      const detail = e.detail;
+      if (detail && detail.suspended) {
+        setAccountSuspendedNotice({
+          suspended: true,
+          reason: detail.reason || 'تم إيقاف هذا الحساب من طرف إدارة المنصة.',
+          message: detail.message || 'المرجو التواصل مع الدعم الفني لتجديد الاشتراك أو إعادة التفعيل.',
+        });
+        setIsUnlocked(false);
+        try {
+          localStorage.removeItem(STORAGE_KEYS.SESSION_UNLOCKED);
+          stopRealtimeSync();
+        } catch {}
+      }
+    };
+
+    window.addEventListener('golden_shop_account_suspended', handleSuspendedEvent);
+    return () => {
+      window.removeEventListener('golden_shop_account_suspended', handleSuspendedEvent);
+    };
+  }, []);
 
   // Phone + Secret PIN Authentication: Strictly requires registered account on 'login'
   const loginWithPhone = useCallback(
@@ -264,13 +311,49 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         };
       }
 
+      // Initialize Firebase authentication session securely
+      await ensureFirebaseAuth();
+
       const cleanEmail = email ? normalizeEmail(email) : '';
       if (mode === 'register') {
-        if (!cleanEmail || !isValidEmail(cleanEmail) || !emailVerified) {
+        if (!cleanEmail || !isValidEmail(cleanEmail)) {
           return {
             success: false,
-            error: 'المرجو إدخال بريد Gmail صحيح وتأكيده لإكمال التسجيل أول مرة.',
+            error: 'المرجو إدخال بريد Gmail صحيح (إجباري لربط وتوثيق حساب المحل).',
           };
+        }
+
+        // STRICT GUARD: Check if this Gmail is already tied to another registered shop in Firestore!
+        try {
+          const emailQuery = query(
+            collection(firestore, 'shops'),
+            where('adminEmail', '==', cleanEmail)
+          );
+          const emailSnap = await getDocs(emailQuery);
+          const clash = emailSnap.docs.find((d) => d.id !== cleanPhone);
+          if (clash) {
+            return {
+              success: false,
+              error:
+                'بريد Gmail هذا مسجل مسبقاً مع رقم هاتف آخر! كل حساب يجب أن يرتبط برقم هاتف وبريد Gmail فريدين.',
+            };
+          }
+
+          const emailQuery2 = query(
+            collection(firestore, 'shops'),
+            where('email', '==', cleanEmail)
+          );
+          const emailSnap2 = await getDocs(emailQuery2);
+          const clash2 = emailSnap2.docs.find((d) => d.id !== cleanPhone);
+          if (clash2) {
+            return {
+              success: false,
+              error:
+                'بريد Gmail هذا مسجل مسبقاً مع رقم هاتف آخر! كل حساب يجب أن يرتبط برقم هاتف وبريد Gmail فريدين.',
+            };
+          }
+        } catch (e) {
+          console.warn('Gmail clash check notice:', e);
         }
       }
 
@@ -287,18 +370,19 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         let remoteStoreName = storeName?.trim() || '';
         let remotePinCode = '';
         let shopExistsInCloud = false;
+        let cloudShopData: any = null;
         let shopDocRef = doc(firestore, 'shops', effectiveShopPhone);
 
         try {
           const shopSnap = await getDoc(shopDocRef);
           if (shopSnap.exists()) {
             shopExistsInCloud = true;
-            const data = shopSnap.data();
-            if (data?.storeName && !remoteStoreName) {
-              remoteStoreName = data.storeName;
+            cloudShopData = shopSnap.data();
+            if (cloudShopData?.storeName && !remoteStoreName) {
+              remoteStoreName = cloudShopData.storeName;
             }
-            if (data?.pinCode) {
-              remotePinCode = String(data.pinCode).trim();
+            if (cloudShopData?.pinCode) {
+              remotePinCode = String(cloudShopData.pinCode).trim();
             }
           } else if (mode === 'login') {
             // Multi-user lookup: check if cleanPhone is a registered Employee / Co-Admin WhatsApp number
@@ -309,18 +393,35 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               const parentSnap = await getDoc(shopDocRef);
               if (parentSnap.exists()) {
                 shopExistsInCloud = true;
-                const pData = parentSnap.data();
-                if (pData?.storeName && !remoteStoreName) {
-                  remoteStoreName = pData.storeName;
+                cloudShopData = parentSnap.data();
+                if (cloudShopData?.storeName && !remoteStoreName) {
+                  remoteStoreName = cloudShopData.storeName;
                 }
-                if (pData?.pinCode) {
-                  remotePinCode = String(pData.pinCode).trim();
+                if (cloudShopData?.pinCode) {
+                  remotePinCode = String(cloudShopData.pinCode).trim();
                 }
               }
             }
           }
         } catch (e) {
           console.warn('Firestore shop check notice:', e);
+        }
+
+        // STRICT GUARD FOR SUSPENDED OR BLOCKED ACCOUNTS:
+        if (mode === 'login' && cloudShopData) {
+          if (
+            cloudShopData.status === 'suspended' ||
+            cloudShopData.status === 'blocked' ||
+            cloudShopData.suspended === true
+          ) {
+            return {
+              success: false,
+              error: `تم إيقاف هذا الحساب من طرف إدارة المنصة! السبب: ${
+                cloudShopData.suspendedReason ||
+                'تجميد الحساب أو انتهاء صلاحية الاشتراك. يرجى التواصل مع الدعم الفني لإعادة التفعيل.'
+              }`,
+            };
+          }
         }
 
         // Also check settings/store_settings subcollection in Firestore
@@ -398,18 +499,26 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             matchedRole = directPhoneMember.role || 'employee';
             matchedUserName = directPhoneMember.full_name || 'العامل';
             matchedUserId = directPhoneMember.id || 'employee';
-          } else if (
-            cleanPhone === effectiveShopPhone &&
-            effectiveStoredPin &&
-            cleanPin === effectiveStoredPin
-          ) {
-            matchedRole = 'owner';
           } else {
-            return {
-              success: false,
-              error:
-                'الكود السري (PIN) غير صحيح لهذا الرقم! تأكد من الكود أو اضغط على "نسيت كلمة السر؟" لاسترجاعه.',
-            };
+            // Verify Owner PIN: supports both PBKDF2 hash and legacy plaintext PIN
+            let isOwnerPinValid = false;
+            if (cleanPhone === effectiveShopPhone && effectiveStoredPin) {
+              if (effectiveStoredPin.startsWith('pbkdf2:')) {
+                isOwnerPinValid = await verifyPinPBKDF2(cleanPin, effectiveStoredPin);
+              } else {
+                isOwnerPinValid = (cleanPin === effectiveStoredPin);
+              }
+            }
+
+            if (isOwnerPinValid) {
+              matchedRole = 'owner';
+            } else {
+              return {
+                success: false,
+                error:
+                  'الكود السري (PIN) غير صحيح لهذا الرقم! تأكد من الكود أو اضغط على "نسيت كلمة السر؟" لاسترجاعه.',
+              };
+            }
           }
         }
 
@@ -420,13 +529,21 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         }
         localStorage.setItem(STORAGE_KEYS.LAST_LOGGED_PHONE, effectiveShopPhone);
 
+        // Clear worker session flag if owner logs in
+        if (matchedRole === 'owner') {
+          localStorage.removeItem('golden_shop_worker_session');
+        }
+
         // 1. Set active phone in local storage
         setActiveShopPhoneNumber(effectiveShopPhone);
         setCurrentShopId(effectiveShopPhone);
         setActivePhoneState(effectiveShopPhone);
 
-        // 2. Save or update parent document shops/{effectiveShopPhone} with pinCode (if owner)
-        const ownerPinToSave = effectiveStoredPin || cleanPin;
+        // 2. Hash owner PIN with PBKDF2 before saving to Firestore (never plain text)
+        const hashedOwnerPin = await hashPinPBKDF2(cleanPin);
+        const initialTrialDays = 30;
+        const defaultExpiryDate = new Date(Date.now() + initialTrialDays * 24 * 60 * 60 * 1000).toISOString();
+
         try {
           await setDoc(
             shopDocRef,
@@ -434,14 +551,20 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               phone: effectiveShopPhone,
               phoneNumber: effectiveShopPhone,
               storeName: remoteStoreName || currentSettings.storeName || 'المحل الذهبي',
-              pinCode: ownerPinToSave,
+              pinCode: hashedOwnerPin,
+              pinCodeHash: hashedOwnerPin,
+              status: cloudShopData?.status || 'active',
+              subscriptionStatus: cloudShopData?.subscriptionStatus || 'trial',
+              subscriptionPlan: cloudShopData?.subscriptionPlan || 'trial_30d',
+              subscriptionExpiresAt: cloudShopData?.subscriptionExpiresAt || defaultExpiryDate,
+              subscriptionDays: cloudShopData?.subscriptionDays || initialTrialDays,
               updated_at: new Date().toISOString(),
               ...(shopExistsInCloud ? {} : { created_at: new Date().toISOString() }),
               ...(cleanEmail
                 ? {
                     email: cleanEmail,
                     adminEmail: cleanEmail,
-                    emailVerified: Boolean(emailVerified),
+                    emailVerified: true,
                   }
                 : {}),
             },
@@ -474,7 +597,8 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           adminPhone: latestSettings.adminPhone || effectiveShopPhone,
           adminEmail: cleanEmail || latestSettings.adminEmail,
           emailVerified: cleanEmail ? Boolean(emailVerified) : latestSettings.emailVerified,
-          pinCode: ownerPinToSave,
+          pinCode: cleanPin,
+          pinCodeHash: hashedOwnerPin,
           storeName: finalStoreName,
         });
 
@@ -530,6 +654,8 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           };
         }
 
+        await ensureFirebaseAuth();
+
         const preferred = preferredShopPhone || activePhone || getActiveShopPhoneNumber();
         const found = await findWorkerAccountByAdminCode(cleanCode, preferred);
 
@@ -544,6 +670,7 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         const effectiveShopPhone = found.shopPhone;
 
         // Bind session to the Admin's shop phone so all data belongs to the Admin's shop
+        localStorage.setItem('golden_shop_worker_session', 'true');
         setActiveShopPhoneNumber(effectiveShopPhone);
         setCurrentShopId(effectiveShopPhone);
         setActivePhoneState(effectiveShopPhone);
@@ -591,6 +718,7 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const logout = useCallback(() => {
     stopRealtimeSync();
     clearActiveShopPhoneNumber();
+    localStorage.removeItem('golden_shop_worker_session');
     setActivePhoneState('');
     setIsUnlocked(false);
     try {
@@ -824,6 +952,8 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         lock,
         autoLockMinutes,
         setAutoLockMinutesState,
+        accountSuspendedNotice,
+        clearSuspensionNotice,
         setupInitialPin,
         verifyPin,
         loginWithCredentials,

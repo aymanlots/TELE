@@ -19,6 +19,7 @@ import {
   ChevronRight,
   PanelRightClose,
   PanelRightOpen,
+  ShieldAlert,
 } from 'lucide-react';
 import { AppTab, PlanFeatureKey } from '../types';
 import { useAccessAuth } from '../lib/accessAuth';
@@ -157,6 +158,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'suppliers', path: '/suppliers', label: isAr ? 'الموردين' : 'Fournisseurs', icon: Truck },
     { id: 'warranty', path: '/warranty', label: isAr ? 'الضمان' : 'Garantie', icon: ShieldCheck },
     { id: 'settings', path: '/settings', label: isAr ? 'الإعدادات' : 'Paramètres', icon: Settings },
+    { id: 'platform-admin', path: '/platform-admin', label: isAr ? 'تحكم المنصة' : 'Admin Plateforme', icon: ShieldAlert },
   ];
 
   const primaryMenuItems = allPrimaryMenuItems.filter((item) => canAccess(item.id));
