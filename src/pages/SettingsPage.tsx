@@ -20,11 +20,7 @@ import {
   Eye,
   Users,
   UserPlus,
-  Cloud,
   Crown,
-  Mail,
-  Send,
-  AtSign,
   LogOut,
 } from 'lucide-react';
 import { useLicensePlan } from '../lib/licensePlan';
@@ -54,8 +50,6 @@ import {
 } from '../lib/whatsapp';
 import {
   syncShopMembersPhoneIndex,
-  saveLocalMetaCloudConfig,
-  getLocalMetaCloudConfig,
 } from '../lib/whatsappCloudApi';
 import { doc, setDoc } from 'firebase/firestore';
 import { firestore, normalizeShopPhoneNumber } from '../firebase';
@@ -99,15 +93,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
   const [subscriptionEndsAt, setSubscriptionEndsAt] = useState<string>('2027-12-31');
   const [adminName, setAdminName] = useState<string>('');
   const [adminPhone, setAdminPhone] = useState<string>('');
-  const [whatsappGatewayUrl, setWhatsappGatewayUrl] = useState<string>('');
-  const [metaPhoneNumberId, setMetaPhoneNumberId] = useState<string>('');
-  const [metaAccessToken, setMetaAccessToken] = useState<string>('');
-  const [metaTemplateName, setMetaTemplateName] = useState<string>('');
-  const [metaTemplateLang, setMetaTemplateLang] = useState<string>('ar');
-  const [adminEmail, setAdminEmail] = useState<string>('');
-  const [gmailAppUser, setGmailAppUser] = useState<string>('');
-  const [gmailAppPassword, setGmailAppPassword] = useState<string>('');
-  const [isTestingEmail, setIsTestingEmail] = useState<boolean>(false);
   const [localMembers, setLocalMembers] = useState<ShopMember[]>([]);
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberPhone, setNewMemberPhone] = useState('');
@@ -156,15 +141,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
       setSubscriptionEndsAt(s.subscriptionEndsAt || '2027-12-31');
       setAdminName(s.adminName || '');
       setAdminPhone(s.adminPhone || s.phone || '');
-      setWhatsappGatewayUrl(s.whatsappGatewayUrl || '');
-      const localMeta = getLocalMetaCloudConfig();
-      setMetaPhoneNumberId(s.metaPhoneNumberId || localMeta.phoneNumberId || '');
-      setMetaAccessToken(s.metaAccessToken || localMeta.accessToken || '');
-      setMetaTemplateName(s.metaTemplateName || localMeta.templateName || '');
-      setMetaTemplateLang(s.metaTemplateLang || localMeta.templateLang || 'ar');
-      setAdminEmail(s.adminEmail || '');
-      setGmailAppUser(s.gmailAppUser || s.adminEmail || '');
-      setGmailAppPassword(s.gmailAppPassword || '');
       setLocalMembers(Array.isArray(s.shopMembers) ? s.shopMembers : []);
 
       // Load WhatsApp Templates
@@ -178,51 +154,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
     load();
   }, [language]);
 
-  // Test Gmail App Password & Nodemailer Connection
-  const handleTestGmailOtp = async () => {
-    const targetEmail = (adminEmail || gmailAppUser || '').trim();
-    if (!targetEmail) {
-      error(language === 'ar' ? 'المرجو إدخال بريد Gmail أولاً للاختبار' : 'Veuillez saisir une adresse Gmail');
-      return;
-    }
-    setIsTestingEmail(true);
-    try {
-      const testCode = String(Math.floor(100000 + Math.random() * 900000));
-      const res = await fetch('/api/send-email-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: targetEmail,
-          otp: testCode,
-          type: 'test',
-          storeName: storeName || 'المحل الذهبي',
-          customGmailUser: gmailAppUser.trim() || undefined,
-          customGmailAppPassword: gmailAppPassword.trim() || undefined,
-        }),
-      });
-      const data = await res.json();
-      if (data.delivered) {
-        success(
-          language === 'ar'
-            ? `تم إرسال بريد اختباري بنجاح عبر Nodemailer إلى ${targetEmail}!`
-            : `Email test envoyé avec succès à ${targetEmail} !`
-        );
-      } else if (data.simulated) {
-        success(
-          language === 'ar'
-            ? `تم توليد الرمز التجريبي (${data.otpCode}). مضبوط على وضع الاختبار المحاكي.`
-            : `Code test généré : ${data.otpCode}`
-        );
-      } else {
-        error(data.error || (language === 'ar' ? 'فشل إرسال البريد' : "Échec d'envoi"));
-      }
-    } catch (err: any) {
-      error(err.message || 'Error');
-    } finally {
-      setIsTestingEmail(false);
-    }
-  };
-
   // Save Store Settings
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -235,14 +166,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
         subscriptionEndsAt,
         adminName: adminName.trim() || undefined,
         adminPhone: adminPhone.trim() || phone.trim() || undefined,
-        adminEmail: adminEmail.trim() || undefined,
-        gmailAppUser: gmailAppUser.trim() || undefined,
-        gmailAppPassword: gmailAppPassword.trim() || undefined,
-        whatsappGatewayUrl: whatsappGatewayUrl.trim() || undefined,
-        metaPhoneNumberId: metaPhoneNumberId.trim() || undefined,
-        metaAccessToken: metaAccessToken.trim() || undefined,
-        metaTemplateName: metaTemplateName.trim() || undefined,
-        metaTemplateLang: metaTemplateLang.trim() || 'ar',
         shopMembers: localMembers,
         storeName: storeName.trim(),
         storeSubtitle: storeSubtitle.trim() || undefined,
@@ -264,13 +187,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
         },
       };
       await saveStoreSettings(updated);
-      saveLocalMetaCloudConfig({
-        phoneNumberId: metaPhoneNumberId.trim(),
-        accessToken: metaAccessToken.trim(),
-        templateName: metaTemplateName.trim(),
-        templateLang: metaTemplateLang.trim() || 'ar',
-        gatewayWebhookUrl: whatsappGatewayUrl.trim(),
-      });
 
       const targetShopPhone = normalizeShopPhoneNumber(activePhone || shopId || phone);
       if (targetShopPhone) {
@@ -281,29 +197,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
               storeName: storeName.trim() || 'المحل الذهبي',
               adminName: adminName.trim() || 'المدير',
               adminPhone: adminPhone.trim() || targetShopPhone,
-              metaPhoneNumberId: metaPhoneNumberId.trim() || null,
-              metaAccessToken: metaAccessToken.trim() || null,
-              metaTemplateName: metaTemplateName.trim() || null,
-              metaTemplateLang: metaTemplateLang.trim() || 'ar',
-              whatsappGatewayUrl: whatsappGatewayUrl.trim() || null,
               shopMembers: localMembers,
               updated_at: new Date().toISOString(),
             },
             { merge: true }
           );
-          if (metaPhoneNumberId.trim() && metaAccessToken.trim()) {
-            await setDoc(
-              doc(firestore, 'platform_config', 'whatsapp_cloud_api'),
-              {
-                phoneNumberId: metaPhoneNumberId.trim(),
-                accessToken: metaAccessToken.trim(),
-                templateName: metaTemplateName.trim() || null,
-                templateLang: metaTemplateLang.trim() || 'ar',
-                updatedAt: new Date().toISOString(),
-              },
-              { merge: true }
-            );
-          }
           await syncShopMembersPhoneIndex(targetShopPhone, storeName.trim(), localMembers);
         } catch {}
       }
@@ -1055,154 +953,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
                   </div>
                 </div>
 
-                {/* Nodemailer & Gmail App Password Card for OTP */}
-                <div className="mt-3 pt-3 border-t border-neutral-800/80 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="text-[11px] font-bold text-amber-400 flex items-center gap-1.5">
-                      <Mail className="w-3.5 h-3.5" />
-                      <span>
-                        {language === 'ar'
-                          ? 'إعدادات Gmail و Nodemailer (تأكيد التسجيل أول مرة واسترجاع كلمة المرور)'
-                          : 'Configuration Gmail & Nodemailer (Vérification et Récupération)'}
-                      </span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold">
-                      {language === 'ar' ? 'Gmail App Password • كود 6 أرقام • 5 دقائق' : 'App Password • 6 chiffres • 5 min'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-neutral-400 text-[11px] mb-1">
-                        {language === 'ar' ? 'بريد Gmail المسجل للأدمين' : 'Gmail Admin Enregistré'}
-                      </label>
-                      <input
-                        type="email"
-                        dir="ltr"
-                        value={adminEmail}
-                        onChange={(e) => setAdminEmail(e.target.value)}
-                        placeholder="aissaaimanekhlifi@gmail.com"
-                        className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-white font-mono text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-neutral-400 text-[11px] mb-1">
-                        {language === 'ar' ? 'Gmail App Password (16 حرفاً)' : 'Gmail App Password (16 caractères)'}
-                      </label>
-                      <input
-                        type="password"
-                        dir="ltr"
-                        value={gmailAppPassword}
-                        onChange={(e) => setGmailAppPassword(e.target.value)}
-                        placeholder="abcd efgh ijkl mnop"
-                        className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-amber-300 font-mono text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1">
-                    <button
-                      type="button"
-                      disabled={isTestingEmail}
-                      onClick={handleTestGmailOtp}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-bold text-xs transition cursor-pointer disabled:opacity-50"
-                    >
-                      {isTestingEmail ? (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Send className="w-3.5 h-3.5" />
-                      )}
-                      <span>
-                        {language === 'ar'
-                          ? 'اختبار إرسال OTP تجريبي إلى Gmail'
-                          : "Tester l'envoi OTP à Gmail"}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleSaveSettings}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white font-bold text-xs transition cursor-pointer"
-                    >
-                      <Save className="w-3.5 h-3.5" />
-                      <span>{language === 'ar' ? 'حفظ إعدادات البريد' : 'Enregistrer'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Meta WhatsApp Cloud API Configuration for Multi-User 6-Digit OTP */}
-                <div className="mt-3 pt-3 border-t border-neutral-800/80 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="text-[11px] font-bold text-emerald-400 flex items-center gap-1.5">
-                      <Cloud className="w-3.5 h-3.5" />
-                      <span>
-                        {language === 'ar'
-                          ? 'ربط Meta WhatsApp Cloud API (إرسال أكواد OTP لنسيان كلمة السر)'
-                          : 'Meta WhatsApp Cloud API (Envoi des codes OTP à 6 chiffres)'}
-                      </span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold">
-                      OTP 6 أرقام • 5 دقائق • Rate Limit
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-neutral-400 text-[11px] mb-1">
-                        {language === 'ar' ? 'Phone Number ID (Meta Cloud API)' : 'Phone Number ID (Meta)'}
-                      </label>
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={metaPhoneNumberId}
-                        onChange={(e) => setMetaPhoneNumberId(e.target.value)}
-                        placeholder="ex: 109283746512345"
-                        className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-neutral-400 text-[11px] mb-1">
-                        {language === 'ar' ? 'اسم قالب OTP في Meta (اختياري)' : 'Nom du modèle OTP (Optionnel)'}
-                      </label>
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={metaTemplateName}
-                        onChange={(e) => setMetaTemplateName(e.target.value)}
-                        placeholder="ex: otp_verification (أو اتركه فارغاً لرسالة نصية)"
-                        className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono text-xs"
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="block text-neutral-400 text-[11px] mb-1">
-                        {language === 'ar' ? 'Meta Permanent Access Token (Bearer Token)' : 'Meta Access Token Permanent'}
-                      </label>
-                      <input
-                        type="password"
-                        dir="ltr"
-                        value={metaAccessToken}
-                        onChange={(e) => setMetaAccessToken(e.target.value)}
-                        placeholder="EAAGm0PX4ZCpsBA..."
-                        className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-amber-300 font-mono text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end pt-1">
-                    <button
-                      type="button"
-                      onClick={handleSaveSettings}
-                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs transition cursor-pointer"
-                    >
-                      <Save className="w-3.5 h-3.5" />
-                      <span>
-                        {language === 'ar'
-                          ? 'حفظ إعدادات Meta WhatsApp Cloud API'
-                          : 'Enregistrer la configuration Meta Cloud API'}
-                      </span>
-                    </button>
-                  </div>
-                </div>
               </div>
             </div>
           </div>

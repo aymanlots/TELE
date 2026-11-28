@@ -380,16 +380,7 @@ export const LockScreen: React.FC = () => {
       }
 
       const cleanGmail = gmailInput.trim().toLowerCase();
-      if (!cleanGmail) {
-        setErrorMessage(
-          isAr
-            ? 'المرجو إدخال بريد Gmail الخاص بك (إجباري لتأكيد وتفعيل الحساب لأول مرة)'
-            : 'Veuillez saisir votre adresse Gmail (obligatoire pour activer le compte)'
-        );
-        return;
-      }
-
-      if (!isValidEmail(cleanGmail)) {
+      if (cleanGmail && !isValidEmail(cleanGmail)) {
         setErrorMessage(
           isAr
             ? 'صيغة البريد الإلكتروني غير صحيحة (مثال: exemple@gmail.com)'
@@ -400,14 +391,13 @@ export const LockScreen: React.FC = () => {
 
       setIsLoading(true);
       try {
-        await persistGmailSmtpIfEntered();
         const regRes = await loginWithPhone(
           cleanPhone,
           storeName.trim(),
           cleanPin,
           'register',
-          cleanGmail,
-          true
+          cleanGmail || undefined,
+          Boolean(cleanGmail)
         );
 
         if (!regRes.success) {
@@ -1978,19 +1968,19 @@ export const LockScreen: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* MANDATORY GMAIL */}
+                  {/* OPTIONAL EMAIL */}
                   <div>
                     <label className="block text-xs font-bold text-white mb-1.5 drop-shadow flex items-center justify-between">
                       <span className="flex items-center gap-1.5">
                         <Mail className="w-3.5 h-3.5 text-amber-400" />
                         <span>
                           {isAr
-                            ? 'بريد Gmail الخاص بك (إجباري للتأكيد والتفعيل)'
-                            : 'Votre Gmail (Obligatoire)'}
+                            ? 'البريد الإلكتروني (اختياري)'
+                            : 'Email (Optionnel)'}
                         </span>
                       </span>
-                      <span className="text-[10px] text-amber-400 font-mono font-bold bg-amber-500/20 px-1.5 py-0.5 rounded border border-amber-500/30">
-                        {isAr ? 'إجباري' : 'Obligatoire'}
+                      <span className="text-[10px] text-white/70 font-bold bg-white/10 px-1.5 py-0.5 rounded border border-white/20">
+                        {isAr ? 'اختياري' : 'Optionnel'}
                       </span>
                     </label>
                     <div className="relative" dir="ltr">
@@ -1998,78 +1988,12 @@ export const LockScreen: React.FC = () => {
                       <input
                         type="email"
                         dir="ltr"
-                        required
                         value={gmailInput}
                         onChange={(e) => setGmailInput(e.target.value)}
                         placeholder="exemple@gmail.com"
                         className="w-full bg-black/35 backdrop-blur-sm border border-amber-500/35 focus:border-amber-400 rounded-xl pl-10 pr-4 py-2.5 text-xs font-mono font-bold text-white placeholder-white/45 focus:outline-hidden transition text-left"
                       />
                     </div>
-                    <p className="text-[11px] text-white/80 mt-1 leading-relaxed drop-shadow">
-                      {isAr
-                        ? 'ستصلك رسالة تأكيد حقيقية ومجانية إلى بريدك Gmail لتفعيل حسابك واسترجاع كلمة السر عند نسيانها.'
-                        : 'Un email de confirmation gratuit sera envoyé à votre Gmail.'}
-                    </p>
-                  </div>
-
-                  {/* Optional Collapsible Free Gmail App Password Setup for Nodemailer */}
-                  <div className="rounded-xl bg-black/40 border border-white/15 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setShowGmailSmtpDrawer(!showGmailSmtpDrawer)}
-                      className="w-full px-3.5 py-2 flex items-center justify-between text-[11px] font-bold text-amber-300 hover:bg-white/5 transition cursor-pointer"
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <Settings2 className="w-3.5 h-3.5 text-amber-400" />
-                        <span>
-                          {isAr
-                            ? 'إعداد Gmail App Password لـ Nodemailer (اختياري)'
-                            : 'Configurer Gmail App Password (Optionnel)'}
-                        </span>
-                      </span>
-                      <span className="text-[10px] text-white/60">
-                        {showGmailSmtpDrawer
-                          ? isAr
-                            ? 'إخفاء ▲'
-                            : 'Masquer ▲'
-                          : isAr
-                          ? 'إعداد ▼'
-                          : 'Configurer ▼'}
-                      </span>
-                    </button>
-
-                    {showGmailSmtpDrawer && (
-                      <div className="p-3 border-t border-white/10 space-y-2 bg-black/55 text-xs">
-                        <div>
-                          <label className="block text-[10px] text-white/75 mb-1 font-bold">
-                            {isAr ? 'بريد المرسل (GMAIL_USER)' : 'Email expéditeur (GMAIL_USER)'}
-                          </label>
-                          <input
-                            type="email"
-                            dir="ltr"
-                            value={smtpUserInput}
-                            onChange={(e) => setSmtpUserInput(e.target.value)}
-                            placeholder="votre.boutique@gmail.com"
-                            className="w-full bg-black/60 border border-white/20 rounded-lg px-2.5 py-1.5 text-white font-mono text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] text-white/75 mb-1 font-bold">
-                            {isAr
-                              ? 'كود تطبيق جيمايل من 16 حرفاً (GMAIL_APP_PASSWORD)'
-                              : 'Gmail App Password (16 lettres)'}
-                          </label>
-                          <input
-                            type="password"
-                            dir="ltr"
-                            value={smtpPassInput}
-                            onChange={(e) => setSmtpPassInput(e.target.value)}
-                            placeholder="abcd efgh ijkl mnop"
-                            className="w-full bg-black/60 border border-white/20 rounded-lg px-2.5 py-1.5 text-amber-300 font-mono text-xs"
-                          />
-                        </div>
-                      </div>
-                    )}
                   </div>
                 </>
               )}
@@ -2084,7 +2008,13 @@ export const LockScreen: React.FC = () => {
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
                       <span>
-                        {isAr ? 'جاري إرسال الرسالة إلى Gmail...' : 'Envoi en cours...'}
+                        {authMode === 'register'
+                          ? isAr
+                            ? 'جاري إنشاء الحساب...'
+                            : 'Création du compte...'
+                          : isAr
+                          ? 'جاري التحقق...'
+                          : 'Vérification...'}
                       </span>
                     </>
                   ) : authMode === 'register' ? (
