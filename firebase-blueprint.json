@@ -107,6 +107,7 @@
         "costPrice": { "type": "number", "required": true },
         "totalPrice": { "type": "number", "required": true },
         "paidAmount": { "type": "number", "required": true },
+        "lockCode": { "type": "string", "required": false },
         "intakeDate": { "type": "string", "required": true },
         "updated_at": { "type": "string", "required": true },
         "deleted_at": { "type": "string", "required": false }
@@ -180,6 +181,18 @@
         "updated_at": { "type": "string", "required": true }
       }
     },
+    "customExpenseCategories": {
+      "collection": "customExpenseCategories",
+      "description": "Owner-defined custom expense categories.",
+      "fields": {
+        "uuid": { "type": "string", "required": true },
+        "key": { "type": "string", "required": true },
+        "shop_id": { "type": "string", "required": true },
+        "name": { "type": "string", "required": true },
+        "updated_at": { "type": "string", "required": true },
+        "deleted_at": { "type": "string", "required": false }
+      }
+    },
     "suppliers": {
       "collection": "suppliers",
       "description": "Suppliers database and creditor debts.",
@@ -225,6 +238,20 @@
         "shop_id": { "type": "string", "required": true },
         "customerId": { "type": "number", "required": false },
         "amount": { "type": "number", "required": true },
+        "date": { "type": "string", "required": true },
+        "updated_at": { "type": "string", "required": true }
+      }
+    },
+    "credit_audit_logs": {
+      "collection": "credit_audit_logs",
+      "description": "Immutable customer credit adjustment audit trail.",
+      "fields": {
+        "uuid": { "type": "string", "required": true },
+        "shop_id": { "type": "string", "required": true },
+        "customerId": { "type": "number", "required": true },
+        "amount": { "type": "number", "required": true },
+        "type": { "type": "string", "required": true },
+        "note": { "type": "string", "required": false },
         "date": { "type": "string", "required": true },
         "updated_at": { "type": "string", "required": true }
       }
@@ -312,6 +339,16 @@
         "fullName": { "type": "string", "required": true },
         "role": { "type": "string", "required": true },
         "active": { "type": "boolean", "required": true },
+        "updatedAt": { "type": "string", "required": true }
+      }
+    },
+    "shop_sessions": {
+      "collection": "shop_sessions",
+      "description": "Active authenticated UID-to-shop session bindings used by Firestore security rules.",
+      "fields": {
+        "uid": { "type": "string", "required": true },
+        "shopPhone": { "type": "string", "required": true },
+        "role": { "type": "string", "required": true },
         "updatedAt": { "type": "string", "required": true }
       }
     }

@@ -15,6 +15,7 @@ import { getStoreSettings, saveStoreSettings } from '../db';
 import { useI18n } from '../i18n';
 import { generateQrCodeDataUrl, printHtmlContent } from '../lib/code128';
 import { addMonthsClamped } from '../lib/dateUtils';
+import { buildRepairTrackingUrl } from '../lib/whatsapp';
 
 export interface ReceiptPrintModalProps {
   isOpen: boolean;
@@ -56,14 +57,14 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
         setPaperWidth(s.receiptPaperWidth);
       }
 
-      // Generate Warranty / Receipt QR Code
+      // Generate Warranty / Live Repair Tracking QR Code
       if (sale) {
         const qrPayload = sale.bonNumber;
         const url = await generateQrCodeDataUrl(qrPayload, 160);
         if (active) setQrDataUrl(url);
       } else if (repair) {
-        const qrPayload = repair.repairNumber;
-        const url = await generateQrCodeDataUrl(qrPayload, 160);
+        const qrPayload = buildRepairTrackingUrl(repair, s.storeName, s.phone, s.shopId);
+        const url = await generateQrCodeDataUrl(qrPayload, 180);
         if (active) setQrDataUrl(url);
       }
     }
@@ -729,6 +730,20 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
                   >
                     {sale ? sale.bonNumber : repair?.repairNumber}
                   </div>
+                  {repair && (
+                    <div
+                      style={{
+                        fontSize: '8.5px',
+                        fontWeight: 700,
+                        color: '#374151',
+                        marginTop: '2px',
+                      }}
+                    >
+                      {isAr
+                        ? 'امسح QR لمتابعة حالة الإصلاح مباشرة من هاتفك'
+                        : 'Scannez ce QR pour suivre votre réparation en direct'}
+                    </div>
+                  )}
                 </div>
               )}
 

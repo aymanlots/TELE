@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Search,
@@ -14,6 +14,17 @@ import {
   Bell,
   X,
   UserCog,
+  SlidersHorizontal,
+  ChevronDown,
+  Calculator,
+  List,
+  Wrench,
+  Cog,
+  Users,
+  Truck,
+  BarChart3,
+  Banknote,
+  Sparkles,
 } from 'lucide-react';
 import { db, initializeDatabaseIfNeeded, getStoreSettings, saveStoreSettings } from './db';
 import { AppTab, AdminApprovalRequest, PlanFeatureKey } from './types';
@@ -85,7 +96,7 @@ export function AppContent() {
   const { language, setLanguage } = useI18n();
   const { theme, toggleTheme, setTheme } = useTheme();
   const { isMobileMode, toggleViewMode } = useViewMode();
-  const { isUnlocked, userRole, isOwnerMode, canAccess, lock } = useAccessAuth();
+  const { isUnlocked, isInitialPulling, userRole, isOwnerMode, canAccess, lock } = useAccessAuth();
   const {
     planTier,
     daysRemaining,
@@ -128,9 +139,22 @@ export function AppContent() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isApprovalsOpen, setIsApprovalsOpen] = useState(false);
+  const [isQuickMenuOpen, setIsQuickMenuOpen] = useState(false);
+  const quickMenuRef = useRef<HTMLDivElement | null>(null);
   const [navParams, setNavParams] = useState<any>(null);
   const [isInitialized, setIsInitialized] = useState(false);
   const [_hasBackupWarning, setHasBackupWarning] = useState(false);
+
+  useEffect(() => {
+    if (!isQuickMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (quickMenuRef.current && !quickMenuRef.current.contains(e.target as Node)) {
+        setIsQuickMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isQuickMenuOpen]);
 
   // In-App Broadcast Notice from Platform Admin
   const [inAppBroadcastNotice, setInAppBroadcastNotice] = useState<any>(() => {
@@ -355,7 +379,7 @@ export function AppContent() {
     );
   }
 
-  if (!isUnlocked) {
+  if (!isUnlocked || isInitialPulling) {
     return <LockScreen />;
   }
 
@@ -469,165 +493,191 @@ export function AppContent() {
               </button>
             </div>
 
-            {/* Utility Controls Row (PC/Mobile Mode, Day/Night Theme, Language AR/FR, Approvals, Lock) */}
-            <div className="flex items-center justify-between sm:justify-end gap-1.5 flex-wrap shrink-0">
-              {/* 1. PC / Mobile Mode Switcher Button */}
-              <button
-                type="button"
-                onClick={toggleViewMode}
-                className={`px-3 py-2 sm:py-2.5 rounded-2xl backdrop-blur-md border flex items-center gap-2 text-xs font-black transition cursor-pointer shadow-md ${
-                  !isMobileMode
-                    ? 'bg-amber-400 text-neutral-950 border-amber-300'
-                    : 'bg-black/35 hover:bg-black/45 text-amber-400 border-amber-500/30'
-                }`}
-                title={
-                  isMobileMode
-                    ? language === 'ar'
-                      ? 'التحويل إلى وضع الحاسوب (PC)'
-                      : 'Passer en Mode PC'
-                    : language === 'ar'
-                    ? 'التحويل إلى وضع الهاتف'
-                    : 'Passer en Mode Mobile'
-                }
-              >
-                <div className="w-6 h-6 rounded-lg bg-white/15 backdrop-blur-md flex items-center justify-center shrink-0">
-                  {isMobileMode ? (
-                    <Monitor className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                </div>
-                <span>
-                  {isMobileMode
-                    ? language === 'ar'
-                      ? 'وضع PC'
-                      : 'Mode PC'
-                    : language === 'ar'
-                    ? 'وضع الهاتف'
-                    : 'Mobile'}
-                </span>
-              </button>
-
-              {/* 2. Day / Night Theme Switcher Button */}
-              <button
-                type="button"
-                onClick={async () => {
-                  const next = theme === 'dark' ? 'light' : 'dark';
-                  toggleTheme();
-                  try {
-                    const s = await getStoreSettings();
-                    await saveStoreSettings({ ...s, theme: next });
-                  } catch {}
-                }}
-                className="px-3 py-2 sm:py-2.5 rounded-2xl bg-black/35 hover:bg-black/45 backdrop-blur-md border border-amber-500/30 text-white flex items-center gap-2 text-xs font-black transition cursor-pointer shadow-md"
-                title={
-                  theme === 'dark'
-                    ? language === 'ar'
-                      ? 'تفعيل الوضع النهاري (الأبيض)'
-                      : 'Activer le Mode Clair'
-                    : language === 'ar'
-                    ? 'تفعيل الوضع الليلي (الداكن)'
-                    : 'Activer le Mode Sombre'
-                }
-              >
-                <div className="w-6 h-6 rounded-lg bg-white/10 backdrop-blur-md flex items-center justify-center text-amber-400 shrink-0">
-                  {theme === 'dark' ? (
-                    <Sun className="w-3.5 h-3.5 shrink-0 text-amber-400" />
-                  ) : (
-                    <Moon className="w-3.5 h-3.5 shrink-0 text-amber-400" />
-                  )}
-                </div>
-                <span>
-                  {theme === 'dark'
-                    ? language === 'ar'
-                      ? 'نهاري'
-                      : 'Clair'
-                    : language === 'ar'
-                    ? 'ليلي'
-                    : 'Sombre'}
-                </span>
-              </button>
-
-              {/* 3. Language Switcher Button (AR / FR) */}
-              <button
-                type="button"
-                onClick={async () => {
-                  const nextLang = language === 'ar' ? 'fr' : 'ar';
-                  setLanguage(nextLang);
-                  try {
-                    const s = await getStoreSettings();
-                    await saveStoreSettings({ ...s, language: nextLang });
-                  } catch {}
-                }}
-                className="px-3 py-2 sm:py-2.5 rounded-2xl bg-black/35 hover:bg-black/45 backdrop-blur-md border border-amber-500/30 text-amber-400 flex items-center gap-2 text-xs font-black transition cursor-pointer shadow-md"
-                title={language === 'ar' ? 'تغيير اللغة (FR / AR)' : 'Changer la langue (AR / FR)'}
-              >
-                <div className="w-6 h-6 rounded-lg bg-white/10 backdrop-blur-md flex items-center justify-center text-amber-400 shrink-0">
-                  <Globe className="w-3.5 h-3.5 shrink-0" />
-                </div>
-                <span className="font-mono">{language === 'ar' ? 'FR' : 'AR'}</span>
-              </button>
-
-              {/* 4. Admin Approvals Queue Button (Owner only) */}
-              {isOwnerMode && (
+            {/* Utility Controls Row (Decluttered: Quick Options Dropdown + Urgent Approvals + Account + Lock) */}
+            <div className="flex items-center justify-end gap-1.5 shrink-0">
+              {/* Urgent Pending Worker Approvals Shortcut (Shown prominently only when requests > 0) */}
+              {isOwnerMode && pendingApprovals.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setIsApprovalsOpen(true)}
-                  className={`px-3 py-2 sm:py-2.5 rounded-2xl backdrop-blur-md border flex items-center gap-2 text-xs font-black transition cursor-pointer shadow-md ${
-                    pendingApprovals.length > 0
-                      ? 'bg-amber-400 text-neutral-950 border-amber-300 animate-pulse'
-                      : 'bg-black/35 hover:bg-black/45 text-amber-400 border-amber-500/30'
-                  }`}
+                  className="px-3 py-2 sm:py-2.5 rounded-2xl bg-amber-400 text-neutral-950 border border-amber-300 animate-pulse flex items-center gap-2 text-xs font-black transition cursor-pointer shadow-md"
                   title={
                     language === 'ar'
                       ? 'مراجعة طلبات التعديل والحذف من العامل'
                       : "Demandes d'approbation de l'employé"
                   }
                 >
-                  <div className="w-6 h-6 rounded-lg bg-white/10 backdrop-blur-md flex items-center justify-center shrink-0">
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  </div>
-                  <span className="hidden md:inline">
-                    {language === 'ar' ? 'موافقات العامل' : 'Approbations'}
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">
+                    {language === 'ar' ? 'موافقات' : 'Approbations'}
                   </span>
-                  {pendingApprovals.length > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-neutral-950 text-amber-400 font-mono text-[10px] font-black">
-                      {pendingApprovals.length}
-                    </span>
-                  )}
+                  <span className="px-1.5 py-0.5 rounded-full bg-neutral-950 text-amber-400 font-mono text-[10px] font-black">
+                    {pendingApprovals.length}
+                  </span>
                 </button>
               )}
 
-              {/* 5. Plan Status / Upgrade Button (Client View) */}
-              <button
-                type="button"
-                onClick={() => openUpgradeModal('repairs')}
-                className={`px-3 py-2 sm:py-2.5 rounded-2xl backdrop-blur-md border flex items-center gap-2 text-xs font-black transition cursor-pointer shadow-md ${
-                  planTier === 'pro'
-                    ? 'bg-amber-400 hover:bg-amber-300 text-neutral-950 border-amber-300'
-                    : 'bg-black/35 hover:bg-black/45 text-amber-400 border-amber-500/30'
-                }`}
-                title={
-                  language === 'ar'
-                    ? 'حالة النسخة / تفعيل الاشتراك'
-                    : 'Version du logiciel / Activer abonnement'
-                }
-              >
-                <div className="w-6 h-6 rounded-lg bg-white/10 backdrop-blur-md flex items-center justify-center shrink-0">
-                  <Crown className="w-3.5 h-3.5 shrink-0 fill-current" />
-                </div>
-                <span>
-                  {subscriptionType === 'trial'
-                    ? language === 'ar'
-                      ? 'تجريبي VIP'
-                      : 'ESSAI VIP'
-                    : planTier === 'pro'
-                    ? 'PRO VIP'
-                    : 'STANDARD'}
-                </span>
-              </button>
+              {/* Quick Preferences Menu (PC/Mobile, Day/Night, AR/FR, Approvals, VIP Plan) */}
+              <div className="relative" ref={quickMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setIsQuickMenuOpen((prev) => !prev)}
+                  className={`px-3 py-2 sm:py-2.5 rounded-2xl backdrop-blur-md border flex items-center gap-2 text-xs font-black transition cursor-pointer shadow-md ${
+                    isQuickMenuOpen
+                      ? 'bg-amber-400 text-neutral-950 border-amber-300'
+                      : 'bg-black/35 hover:bg-black/45 text-amber-400 border-amber-500/30'
+                  }`}
+                  title={language === 'ar' ? 'خيارات العرض واللغة والباقة' : 'Options, Thème, Langue & Pack'}
+                >
+                  <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">{language === 'ar' ? 'خيارات' : 'Options'}</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isQuickMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
 
-              {/* 5.5. Account Management / Settings Shortcut (Owner only) */}
+                {isQuickMenuOpen && (
+                  <div
+                    dir={language === 'ar' ? 'rtl' : 'ltr'}
+                    className="absolute end-0 mt-2 w-60 rounded-2xl bg-neutral-950/95 backdrop-blur-xl border border-amber-500/35 shadow-[0_18px_40px_rgba(0,0,0,0.7)] p-2 z-50 space-y-1 text-xs"
+                  >
+                    {/* PC / Mobile Mode */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleViewMode();
+                        setIsQuickMenuOpen(false);
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl hover:bg-white/10 text-neutral-100 font-bold flex items-center justify-between transition cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        {isMobileMode ? (
+                          <Monitor className="w-4 h-4 text-amber-400" />
+                        ) : (
+                          <Smartphone className="w-4 h-4 text-amber-400" />
+                        )}
+                        <span>
+                          {isMobileMode
+                            ? language === 'ar'
+                              ? 'التحويل إلى وضع PC'
+                              : 'Passer en Mode PC'
+                            : language === 'ar'
+                            ? 'التحويل إلى وضع الهاتف'
+                            : 'Passer en Mode Mobile'}
+                        </span>
+                      </span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono">
+                        {isMobileMode ? 'Mobile' : 'PC'}
+                      </span>
+                    </button>
+
+                    {/* Day / Night Theme */}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const next = theme === 'dark' ? 'light' : 'dark';
+                        toggleTheme();
+                        setIsQuickMenuOpen(false);
+                        try {
+                          const s = await getStoreSettings();
+                          await saveStoreSettings({ ...s, theme: next });
+                        } catch {}
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl hover:bg-white/10 text-neutral-100 font-bold flex items-center justify-between transition cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        {theme === 'dark' ? (
+                          <Sun className="w-4 h-4 text-amber-400" />
+                        ) : (
+                          <Moon className="w-4 h-4 text-amber-400" />
+                        )}
+                        <span>
+                          {theme === 'dark'
+                            ? language === 'ar'
+                              ? 'الوضع النهاري (فاتح)'
+                              : 'Mode Clair'
+                            : language === 'ar'
+                            ? 'الوضع الليلي (داكن)'
+                            : 'Mode Sombre'}
+                        </span>
+                      </span>
+                    </button>
+
+                    {/* Language AR / FR */}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const nextLang = language === 'ar' ? 'fr' : 'ar';
+                        setLanguage(nextLang);
+                        setIsQuickMenuOpen(false);
+                        try {
+                          const s = await getStoreSettings();
+                          await saveStoreSettings({ ...s, language: nextLang });
+                        } catch {}
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl hover:bg-white/10 text-neutral-100 font-bold flex items-center justify-between transition cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Globe className="w-4 h-4 text-amber-400" />
+                        <span>{language === 'ar' ? 'اللغة: Français' : 'Langue : العربية'}</span>
+                      </span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-amber-300 font-mono">
+                        {language === 'ar' ? 'FR' : 'AR'}
+                      </span>
+                    </button>
+
+                    {/* Admin Approvals Queue (Owner) */}
+                    {isOwnerMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsApprovalsOpen(true);
+                          setIsQuickMenuOpen(false);
+                        }}
+                        className="w-full px-3 py-2.5 rounded-xl hover:bg-white/10 text-neutral-100 font-bold flex items-center justify-between transition cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                          <span>{language === 'ar' ? 'موافقات العمال' : 'Approbations'}</span>
+                        </span>
+                        {pendingApprovals.length > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-neutral-950 font-mono text-[10px] font-black">
+                            {pendingApprovals.length}
+                          </span>
+                        )}
+                      </button>
+                    )}
+
+                    {/* Subscription VIP Plan */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openUpgradeModal('repairs');
+                        setIsQuickMenuOpen(false);
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-black flex items-center justify-between transition cursor-pointer mt-1"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Crown className="w-4 h-4 fill-current text-amber-400" />
+                        <span>
+                          {subscriptionType === 'trial'
+                            ? language === 'ar'
+                              ? 'تجريبي VIP'
+                              : 'ESSAI VIP'
+                            : planTier === 'pro'
+                            ? 'PRO VIP'
+                            : 'STANDARD'}
+                        </span>
+                      </span>
+                      {daysRemaining !== null && (
+                        <span className="text-[10px] font-mono text-white/80">
+                          {daysRemaining}j
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Account Management / Settings Shortcut (Owner only) */}
               {canAccess('settings') && (
                 <button
                   type="button"
@@ -643,24 +693,20 @@ export function AppContent() {
                       : 'Gestion du compte, changer le code & paramètres'
                   }
                 >
-                  <div className="w-6 h-6 rounded-lg bg-white/10 backdrop-blur-md flex items-center justify-center shrink-0">
-                    <UserCog className="w-3.5 h-3.5 shrink-0" />
-                  </div>
-                  <span>{language === 'ar' ? 'إدارة الحساب' : 'Compte'}</span>
+                  <UserCog className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">{language === 'ar' ? 'إدارة الحساب' : 'Compte'}</span>
                 </button>
               )}
 
-              {/* 6. Lock / Switch Account Button */}
+              {/* Lock / Switch Account Button */}
               <button
                 type="button"
                 onClick={lock}
                 className="px-3 py-2 sm:py-2.5 rounded-2xl bg-black/35 hover:bg-rose-500/25 backdrop-blur-md border border-amber-500/30 hover:border-rose-500/50 text-amber-400 hover:text-rose-300 flex items-center gap-2 text-xs font-black transition cursor-pointer shadow-md"
                 title={language === 'ar' ? 'قفل الشاشة / تبديل الحساب' : 'Verrouiller / Changer de compte'}
               >
-                <div className="w-6 h-6 rounded-lg bg-white/10 backdrop-blur-md flex items-center justify-center shrink-0">
-                  <Lock className="w-3.5 h-3.5 shrink-0" />
-                </div>
-                <span>{language === 'ar' ? 'قفل' : 'Verrouiller'}</span>
+                <Lock className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">{language === 'ar' ? 'قفل' : 'Verrouiller'}</span>
               </button>
             </div>
           </div>
@@ -748,6 +794,101 @@ export function AppContent() {
             </div>
           )}
 
+          {/* GROUPED HUB SUB-TAB BAR (Shown when active page belongs to a grouped hub) */}
+          {(() => {
+            const hubGroups: {
+              tabs: AppTab[];
+              items: { id: AppTab; label: string; icon: React.FC<{ className?: string }>; badge?: number }[];
+            }[] = [
+              {
+                tabs: ['pos', 'bons'],
+                items: [
+                  { id: 'pos', label: language === 'ar' ? 'نقطة البيع (الكاشة)' : 'Point de Vente', icon: Calculator },
+                  { id: 'bons', label: language === 'ar' ? 'سجل المبيعات والبونات' : 'Historique des Bons', icon: List },
+                ],
+              },
+              {
+                tabs: ['repairs', 'spare-parts', 'warranty'],
+                items: [
+                  {
+                    id: 'repairs',
+                    label: language === 'ar' ? 'ورشة الإصلاح' : 'Atelier Réparation',
+                    icon: Wrench,
+                    badge: openRepairsCount > 0 ? openRepairsCount : undefined,
+                  },
+                  {
+                    id: 'spare-parts',
+                    label: language === 'ar' ? 'قطع الغيار' : 'Pièces Détachées',
+                    icon: Cog,
+                    badge: lowSparePartsCount > 0 ? lowSparePartsCount : undefined,
+                  },
+                  {
+                    id: 'warranty',
+                    label: language === 'ar' ? 'الضمان (SAV)' : 'Garantie & SAV',
+                    icon: ShieldCheck,
+                    badge: openSavCount > 0 ? openSavCount : undefined,
+                  },
+                ],
+              },
+              {
+                tabs: ['customers', 'suppliers'],
+                items: [
+                  { id: 'customers', label: language === 'ar' ? 'الزبناء والكريدي' : 'Clients & Crédits', icon: Users },
+                  { id: 'suppliers', label: language === 'ar' ? 'الموردين' : 'Fournisseurs', icon: Truck },
+                ],
+              },
+              {
+                tabs: ['reports', 'expenses', 'activity'],
+                items: [
+                  { id: 'reports', label: language === 'ar' ? 'التقارير والأرباح' : 'Rapports & Bénéfices', icon: BarChart3 },
+                  { id: 'expenses', label: language === 'ar' ? 'المصاريف والديون' : 'Dépenses & Charges', icon: Banknote },
+                  { id: 'activity', label: language === 'ar' ? 'سجل الأنشطة' : "Journal d'Activité", icon: Sparkles },
+                ],
+              },
+            ];
+
+            const activeGroup = hubGroups.find((g) => g.tabs.includes(effectiveTab));
+            if (!activeGroup) return null;
+            const visibleItems = activeGroup.items.filter((i) => canAccess(i.id));
+            if (visibleItems.length <= 1) return null;
+
+            return (
+              <div
+                dir={language === 'ar' ? 'rtl' : 'ltr'}
+                className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_24px_rgba(0,0,0,0.35)]"
+              >
+                {visibleItems.map((sub) => {
+                  const SubIcon = sub.icon;
+                  const isSubActive = effectiveTab === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => handleNavigate(sub.id)}
+                      className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                        isSubActive
+                          ? 'bg-amber-400 text-neutral-950 shadow-sm'
+                          : 'text-white/85 hover:text-white hover:bg-white/10'
+                      }`}
+                    >
+                      <SubIcon className={`w-3.5 h-3.5 ${isSubActive ? 'text-neutral-950' : 'text-amber-400'}`} />
+                      <span>{sub.label}</span>
+                      {sub.badge !== undefined && sub.badge > 0 && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                            isSubActive ? 'bg-neutral-950 text-amber-400' : 'bg-rose-500 text-white'
+                          }`}
+                        >
+                          {sub.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
           {/* ACTIVE PAGE VIEWPORT */}
           <main className={`flex-1 w-full ${isMobileMode ? 'pb-28' : ''}`}>
             <Suspense
@@ -780,7 +921,10 @@ export function AppContent() {
                 <BonsHistoryPage initialSearch={navParams?.search} />
               )}
               {effectiveTab === 'repairs' && (
-                <RepairsPage initialSearch={navParams?.search} />
+                <RepairsPage
+                  initialSearch={navParams?.search}
+                  initialAction={navParams?.action}
+                />
               )}
               {effectiveTab === 'expenses' && <ExpensesPage />}
               {effectiveTab === 'reports' && (
@@ -796,6 +940,7 @@ export function AppContent() {
               {effectiveTab === 'suppliers' && <SuppliersPage />}
               {effectiveTab === 'settings' && (
                 <SettingsPage
+                  initialTab={navParams?.tab}
                   onSettingsSaved={async () => {
                     const settings = await getStoreSettings();
                     if (settings.lastBackupDate) {

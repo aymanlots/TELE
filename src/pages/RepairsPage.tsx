@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Wrench,
@@ -31,6 +31,8 @@ import {
   Copy,
   Lock,
   Tag,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   db,
@@ -67,12 +69,19 @@ import {
 import { generateQrCodeDataUrl, generateCode128Svg, printHtmlContent } from '../lib/code128';
 import { ScanButton } from '../components/ScanButton';
 import { ReceiptPrintModal } from '../components/ReceiptPrintModal';
+import {
+  StickerPrintModal,
+  StickerItemSelection,
+  StickerCodeMode,
+  StickerSourceTab,
+} from '../components/StickerPrintModal';
 
 interface RepairsPageProps {
   initialSearch?: string;
+  initialAction?: 'add';
 }
 
-export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
+export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch, initialAction }) => {
   const { t, language } = useI18n();
   const { isMobileMode } = useViewMode();
   const { can } = useAccessAuth();
@@ -83,7 +92,8 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
   const [visibleCount, setVisibleCount] = useState(20);
 
   // Intake Modal
-  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isAddOpen, setIsAddOpen] = useState(initialAction === 'add');
+  const [showAdvancedRepairFields, setShowAdvancedRepairFields] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [brand, setBrand] = useState('');
@@ -128,6 +138,14 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
   const [trackingModalRepair, setTrackingModalRepair] = useState<RepairOrder | null>(null);
   const [trackingUrl, setTrackingUrl] = useState('');
   const [trackingQrImg, setTrackingQrImg] = useState('');
+
+  // QR & Barcode Sticker Studio Modal
+  const [stickerModalState, setStickerModalState] = useState<{
+    isOpen: boolean;
+    customItems?: StickerItemSelection[];
+    codeMode?: StickerCodeMode;
+    sourceTab?: StickerSourceTab;
+  }>({ isOpen: false });
 
   // Live Query from Dexie (decrypts AES-GCM lockCode transparently in memory - Partie 1 #9)
   const repairs =
@@ -223,8 +241,15 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
     setTechnicianNotes('');
     setTechnicianName('');
     setTechnicianCommissionRate(40);
+    setShowAdvancedRepairFields(false);
     setIsAddOpen(true);
   };
+
+  useEffect(() => {
+    if (initialAction === 'add') {
+      handleOpenAdd();
+    }
+  }, [initialAction]);
 
   // Submit Intake Form
   const handleSubmitIntake = async (printMode: 'none' | 'receipt' | 'sticker') => {
@@ -409,7 +434,7 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
   // Open QR Tracking Modal for a repair
   const handleOpenTrackingQr = async (repair: RepairOrder) => {
     const settings = await getStoreSettings();
-    const url = buildRepairTrackingUrl(repair, settings.storeName, settings.phone);
+    const url = buildRepairTrackingUrl(repair, settings.storeName, settings.phone, settings.shopId);
     const qrImg = await generateQrCodeDataUrl(url, 220);
     setTrackingUrl(url);
     setTrackingQrImg(qrImg);
@@ -454,34 +479,47 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
     setReceiptPrintRepair({ repair, type: 'delivery' });
   };
 
-  // Print 50x30mm Barcode Sticker to stick on the back of the phone entering the workshop (ملصق الإصلاح)
+  // Print 50x30mm Sticker with BOTH Customer Live-Tracking QR Code + Workshop Code128 Barcode
   const handlePrintRepairSticker = async (repair: RepairOrder) => {
     const settings = await getStoreSettings();
     const storeTitle = settings.storeName?.trim() || 'GOLDEN SHOP';
+    const liveTrackingUrl = buildRepairTrackingUrl(
+      repair,
+      settings.storeName,
+      settings.phone,
+      settings.shopId
+    );
+    const [qrDataUrl] = await Promise.all([
+      generateQrCodeDataUrl(liveTrackingUrl, 130),
+    ]);
     const barcodeSvg = generateCode128Svg(repair.repairNumber, {
-      height: 18,
-      moduleWidth: 1.15,
+      height: 15,
+      moduleWidth: 1.0,
       showText: false,
     });
 
     const stickerHtml = `
       <div class="repair-sticker">
         <div style="display:flex;justify-content:space-between;align-items:center;width:100%;border-bottom:1px solid #000;padding-bottom:1px;">
-          <span style="font-size:8px;font-weight:900;text-transform:uppercase;">${storeTitle}</span>
-          <span style="font-size:9px;font-weight:900;font-family:monospace;background:#000;color:#fff;padding:0.5px 3px;border-radius:2px;">${repair.repairNumber}</span>
+          <span style="font-size:7.5px;font-weight:900;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:29mm;">${storeTitle}</span>
+          <span style="font-size:8.5px;font-weight:900;font-family:monospace;background:#000;color:#fff;padding:0.5px 3px;border-radius:2px;">${repair.repairNumber}</span>
         </div>
-        <div style="width:100%;text-align:right;font-size:8.5px;line-height:1.25;margin-top:1px;" dir="rtl">
-          <div style="font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📱 ${repair.brand} ${repair.model}</div>
-          <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">👤 ${repair.customerName} (${repair.customerPhone})</div>
-          <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🔧 العطب: <strong>${repair.issue}</strong></div>
-          ${repair.lockCode ? `<div style="font-family:monospace;font-size:8px;">🔓 PIN: <strong>${repair.lockCode}</strong></div>` : ''}
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:1.5mm;width:100%;flex:1;min-height:0;margin-top:0.5mm;">
+          <div style="flex:1;min-width:0;text-align:right;font-size:7.5px;line-height:1.25;" dir="rtl">
+            <div style="font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📱 ${repair.brand} ${repair.model}</div>
+            <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">👤 ${repair.customerName}</div>
+            <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🔧 ${repair.issue}</div>
+            ${repair.lockCode ? `<div style="font-family:monospace;font-size:7px;">🔓 PIN: <strong>${repair.lockCode}</strong></div>` : ''}
+            <div style="margin-top:1px;text-align:center;">${barcodeSvg}</div>
+          </div>
+          <div style="width:15.5mm;flex-shrink:0;display:flex;flex-direction:column;align-items:center;justify-content:center;border-left:1px dashed #999;padding-left:1mm;">
+            ${qrDataUrl ? `<img src="${qrDataUrl}" style="width:14mm;height:14mm;display:block;image-rendering:pixelated;" alt="QR" />` : ''}
+            <span style="font-size:5.5px;font-weight:900;text-align:center;line-height:1.05;margin-top:0.5px;">${language === 'ar' ? 'تتبع الهاتف QR' : 'Suivi QR'}</span>
+          </div>
         </div>
-        <div style="width:100%;margin:1px 0;text-align:center;">
-          ${barcodeSvg}
-        </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;width:100%;font-family:monospace;font-size:8px;font-weight:900;border-top:1px dashed #000;padding-top:1px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;width:100%;font-family:monospace;font-size:7px;font-weight:900;border-top:1px dashed #000;padding-top:1px;">
           <span>${repair.intakeDate}</span>
-          <span>الثمن: ${repair.agreedPrice} DH (الباقي: ${repair.remainingAmount} DH)</span>
+          <span>${repair.agreedPrice} DH (${language === 'ar' ? 'باقي' : 'Reste'}: ${repair.remainingAmount})</span>
         </div>
       </div>
     `;
@@ -494,7 +532,7 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
       .repair-sticker {
         width: 50mm;
         height: 30mm;
-        padding: 1.2mm 1.8mm;
+        padding: 1mm 1.5mm;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
@@ -710,6 +748,21 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setStickerModalState({
+                  isOpen: true,
+                  codeMode: 'qr',
+                  sourceTab: 'custom',
+                })
+              }
+              className="flex items-center justify-center gap-1.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 text-[#FFD700] border border-yellow-500/35 font-bold transition px-3.5 py-2.5 text-xs active:scale-95"
+            >
+              <QrCode className="w-4 h-4" />
+              <span>{language === 'ar' ? 'ملصقات QR' : 'Étiquettes QR'}</span>
+            </button>
+
             {can('view_profits') && (
               <button
                 type="button"
@@ -1033,11 +1086,11 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
                     onClick={() => handlePrintRepairSticker(repair)}
                     className="col-span-2 py-2.5 px-3 rounded-full bg-amber-400 hover:bg-amber-300 text-neutral-950 font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95 min-h-[42px]"
                   >
-                    <Tag className="w-3.5 h-3.5" />
+                    <QrCode className="w-3.5 h-3.5" />
                     <span>
                       {language === 'ar'
-                        ? 'طبع ملصق الإصلاح (تيكيت يلصق على الهاتف)'
-                        : 'Imprimer Étiquette Réparation (Coller sur téléphone)'}
+                        ? 'طبع ملصق QR والتتبع (يلصق على الهاتف)'
+                        : 'Imprimer Étiquette QR & Suivi'}
                     </span>
                   </button>
 
@@ -1256,12 +1309,12 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
                             className="px-2 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-neutral-950 font-black text-[11px] flex items-center gap-1 transition cursor-pointer"
                             title={
                               language === 'ar'
-                                ? 'طبع ملصق الإصلاح (تيكيت الكود بار يلصق على الهاتف)'
-                                : 'Imprimer Étiquette Code-Barres Réparation'
+                                ? 'طبع ملصق QR والتتبع يلصق على الهاتف'
+                                : 'Imprimer Étiquette QR Réparation'
                             }
                           >
                             <Tag className="w-3.5 h-3.5" />
-                            <span>{language === 'ar' ? 'تيكيت الهاتف' : 'Étiquette'}</span>
+                            <span>{language === 'ar' ? 'ملصق QR' : 'Étiquette QR'}</span>
                           </button>
                           <button
                             type="button"
@@ -1424,71 +1477,24 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
               </div>
             </div>
 
-            <div>
-              <label className="block text-neutral-300 font-semibold mb-1">
-                {t.repairs.issue} *
-              </label>
-              <textarea
-                required
-                rows={2}
-                value={issue}
-                onChange={(e) => setIssue(e.target.value)}
-                placeholder="ex: Écran cassé et tactile inopérant suite à chute..."
-                className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 focus:outline-hidden focus:border-amber-500/50"
-              />
-            </div>
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-neutral-300 font-semibold mb-1">
-                  {t.repairs.condition}
+                  {t.repairs.issue} *
                 </label>
                 <input
                   type="text"
-                  value={conditionNotes}
-                  onChange={(e) => setConditionNotes(e.target.value)}
-                  placeholder={t.repairs.conditionPlaceholder}
+                  required
+                  value={issue}
+                  onChange={(e) => setIssue(e.target.value)}
+                  placeholder="ex: Écran cassé, batterie, connecteur..."
                   className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 focus:outline-hidden focus:border-amber-500/50"
                 />
               </div>
 
-              {/* Lock code (hidden by default) */}
               <div>
                 <label className="block text-neutral-300 font-semibold mb-1">
-                  {t.repairs.lockCode}
-                </label>
-                <div className="relative">
-                  <input
-                    type={showLockCode ? 'text' : 'password'}
-                    value={lockCode}
-                    onChange={(e) => setLockCode(e.target.value)}
-                    placeholder="PIN / Mot de passe écran"
-                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg ps-3 pe-10 py-2 text-neutral-100 font-mono focus:outline-hidden focus:border-amber-500/50"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowLockCode(!showLockCode)}
-                    className="absolute end-2 top-1/2 -translate-y-1/2 p-1 text-neutral-400 hover:text-amber-400 transition"
-                    title={showLockCode ? t.repairs.hideLockCode : t.repairs.showLockCode}
-                  >
-                    {showLockCode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 3: Financial Pricing & Dates */}
-          <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-3">
-            <h3 className="font-bold text-neutral-100 flex items-center gap-2">
-              <DollarSign className="w-4 h-4 text-amber-400" />
-              <span>{t.repairs.financialInfo}</span>
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-neutral-300 font-semibold mb-1">
-                  {t.repairs.agreedPrice} *
+                  {t.repairs.agreedPrice} (DH) *
                 </label>
                 <input
                   type="number"
@@ -1498,112 +1504,178 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
                   value={agreedPrice || ''}
                   onChange={(e) => setAgreedPrice(parseFloat(e.target.value) || 0)}
                   placeholder="350"
-                  className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono font-bold focus:outline-hidden focus:border-amber-500/50 text-end"
+                  className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-amber-400 font-mono font-bold focus:outline-hidden focus:border-amber-500/50 text-end"
                 />
-              </div>
-
-              <div>
-                <label className="block text-neutral-300 font-semibold mb-1">
-                  {t.repairs.deposit}
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max={agreedPrice}
-                  step="0.01"
-                  value={depositAmount || ''}
-                  onChange={(e) => setDepositAmount(parseFloat(e.target.value) || 0)}
-                  placeholder="100"
-                  className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-emerald-400 font-mono font-bold focus:outline-hidden focus:border-amber-500/50 text-end"
-                />
-              </div>
-
-              <div>
-                <label className="block text-neutral-300 font-semibold mb-1">
-                  {t.repairs.remaining}
-                </label>
-                <div className="w-full bg-neutral-900/60 border border-neutral-800 rounded-lg px-3 py-2 font-mono font-black text-end text-rose-400 text-sm">
-                  {formatMAD(remainingCalculated, language)}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div>
-                <label className="block text-neutral-300 font-semibold mb-1">
-                  {t.repairs.intakeDate}
-                </label>
-                <input
-                  type="date"
-                  value={intakeDate}
-                  onChange={(e) => setIntakeDate(e.target.value)}
-                  className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono focus:outline-hidden focus:border-amber-500/50"
-                />
-              </div>
-              <div>
-                <label className="block text-neutral-300 font-semibold mb-1">
-                  {t.repairs.expectedDeliveryDate}
-                </label>
-                <input
-                  type="date"
-                  value={expectedDeliveryDate}
-                  onChange={(e) => setExpectedDeliveryDate(e.target.value)}
-                  className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono focus:outline-hidden focus:border-amber-500/50"
-                />
-              </div>
-            </div>
-
-            {/* Technician Assignment & Commission % */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-neutral-800">
-              <div>
-                <label className="block text-amber-400 font-bold mb-1">
-                  👨‍🔧 {language === 'ar' ? 'اسم المعلم المكلف بالإصلاح (اختياري)' : 'Nom du Technicien (optionnel)'}
-                </label>
-                <input
-                  type="text"
-                  value={technicianName}
-                  onChange={(e) => setTechnicianName(e.target.value)}
-                  placeholder={language === 'ar' ? 'مثال: المعلم أمين / حمزة...' : 'ex: Amine / Hamza...'}
-                  className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-semibold focus:outline-hidden focus:border-amber-500/50"
-                />
-              </div>
-              <div>
-                <label className="block text-amber-400 font-bold mb-1">
-                  {language === 'ar' ? 'نسبة عمولة المعلم من الربح الصافي (%)' : 'Commission Technicien sur gain net (%)'}
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="5"
-                    value={technicianCommissionRate}
-                    onChange={(e) => setTechnicianCommissionRate(Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)))}
-                    className="w-24 bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-amber-400 font-mono font-bold text-center focus:outline-hidden focus:border-amber-500/50"
-                  />
-                  {[30, 40, 50].map((pct) => (
-                    <button
-                      key={pct}
-                      type="button"
-                      onClick={() => setTechnicianCommissionRate(pct)}
-                      className={`px-2.5 py-1.5 rounded-lg font-mono text-xs font-bold border transition ${
-                        technicianCommissionRate === pct
-                          ? 'bg-amber-500 text-neutral-950 border-amber-400'
-                          : 'bg-neutral-900 text-neutral-400 border-neutral-800'
-                      }`}
-                    >
-                      {pct}%
-                    </button>
-                  ))}
-                </div>
               </div>
             </div>
           </div>
 
-          {/* Terms info */}
-          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300/90 leading-relaxed">
-            {t.repairs.termsNotice}
-          </div>
+          {/* Progressive Disclosure Toggle for Secondary Repair Intake Fields */}
+          <button
+            type="button"
+            onClick={() => setShowAdvancedRepairFields((prev) => !prev)}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-neutral-950/80 hover:bg-neutral-900 border border-neutral-800 hover:border-amber-500/40 text-amber-300 font-bold text-xs transition cursor-pointer"
+          >
+            <span>
+              {language === 'ar'
+                ? 'تفاصيل إضافية (الحالة، كود القفل، العربون، التواريخ، المعلم...)'
+                : 'Détails supplémentaires (État, Code, Acompte, Dates, Technicien...)'}
+            </span>
+            {showAdvancedRepairFields ? (
+              <ChevronUp className="w-4 h-4 shrink-0" />
+            ) : (
+              <ChevronDown className="w-4 h-4 shrink-0" />
+            )}
+          </button>
+
+          {showAdvancedRepairFields && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-neutral-300 font-semibold mb-1">
+                      {t.repairs.condition}
+                    </label>
+                    <input
+                      type="text"
+                      value={conditionNotes}
+                      onChange={(e) => setConditionNotes(e.target.value)}
+                      placeholder={t.repairs.conditionPlaceholder}
+                      className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 focus:outline-hidden focus:border-amber-500/50"
+                    />
+                  </div>
+
+                  {/* Lock code (hidden by default) */}
+                  <div>
+                    <label className="block text-neutral-300 font-semibold mb-1">
+                      {t.repairs.lockCode}
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showLockCode ? 'text' : 'password'}
+                        value={lockCode}
+                        onChange={(e) => setLockCode(e.target.value)}
+                        placeholder="PIN / Mot de passe écran"
+                        className="w-full bg-neutral-900 border border-neutral-800 rounded-lg ps-3 pe-10 py-2 text-neutral-100 font-mono focus:outline-hidden focus:border-amber-500/50"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowLockCode(!showLockCode)}
+                        className="absolute end-2 top-1/2 -translate-y-1/2 p-1 text-neutral-400 hover:text-amber-400 transition"
+                        title={showLockCode ? t.repairs.hideLockCode : t.repairs.showLockCode}
+                      >
+                        {showLockCode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Deposit & Remaining */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-neutral-300 font-semibold mb-1">
+                      {t.repairs.deposit}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max={agreedPrice}
+                      step="0.01"
+                      value={depositAmount || ''}
+                      onChange={(e) => setDepositAmount(parseFloat(e.target.value) || 0)}
+                      placeholder="100"
+                      className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-emerald-400 font-mono font-bold focus:outline-hidden focus:border-amber-500/50 text-end"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-neutral-300 font-semibold mb-1">
+                      {t.repairs.remaining}
+                    </label>
+                    <div className="w-full bg-neutral-900/60 border border-neutral-800 rounded-lg px-3 py-2 font-mono font-black text-end text-rose-400 text-sm">
+                      {formatMAD(remainingCalculated, language)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-neutral-300 font-semibold mb-1">
+                      {t.repairs.intakeDate}
+                    </label>
+                    <input
+                      type="date"
+                      value={intakeDate}
+                      onChange={(e) => setIntakeDate(e.target.value)}
+                      className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono focus:outline-hidden focus:border-amber-500/50"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-neutral-300 font-semibold mb-1">
+                      {t.repairs.expectedDeliveryDate}
+                    </label>
+                    <input
+                      type="date"
+                      value={expectedDeliveryDate}
+                      onChange={(e) => setExpectedDeliveryDate(e.target.value)}
+                      className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono focus:outline-hidden focus:border-amber-500/50"
+                    />
+                  </div>
+                </div>
+
+                {/* Technician Assignment & Commission % */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-neutral-800">
+                  <div>
+                    <label className="block text-amber-400 font-bold mb-1">
+                      👨‍🔧 {language === 'ar' ? 'اسم المعلم المكلف بالإصلاح (اختياري)' : 'Nom du Technicien (optionnel)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={technicianName}
+                      onChange={(e) => setTechnicianName(e.target.value)}
+                      placeholder={language === 'ar' ? 'مثال: المعلم أمين / حمزة...' : 'ex: Amine / Hamza...'}
+                      className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-semibold focus:outline-hidden focus:border-amber-500/50"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-amber-400 font-bold mb-1">
+                      {language === 'ar' ? 'نسبة عمولة المعلم من الربح الصافي (%)' : 'Commission Technicien sur gain net (%)'}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="5"
+                        value={technicianCommissionRate}
+                        onChange={(e) => setTechnicianCommissionRate(Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)))}
+                        className="w-24 bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-amber-400 font-mono font-bold text-center focus:outline-hidden focus:border-amber-500/50"
+                      />
+                      {[30, 40, 50].map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => setTechnicianCommissionRate(pct)}
+                          className={`px-2.5 py-1.5 rounded-lg font-mono text-xs font-bold border transition ${
+                            technicianCommissionRate === pct
+                              ? 'bg-amber-500 text-neutral-950 border-amber-400'
+                              : 'bg-neutral-900 text-neutral-400 border-neutral-800'
+                          }`}
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Terms info */}
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300/90 leading-relaxed">
+                {t.repairs.termsNotice}
+              </div>
+            </div>
+          )}
 
           {/* Form Action Buttons */}
           <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-neutral-800">
@@ -2114,6 +2186,46 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
               <button
                 type="button"
+                onClick={() => handlePrintRepairSticker(trackingModalRepair)}
+                className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 font-black transition cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>{language === 'ar' ? 'طبع ملصق QR (50×30mm)' : 'Imprimer Sticker QR'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const item: StickerItemSelection = {
+                    id: `repair_${trackingModalRepair.repairNumber}`,
+                    productId: -(trackingModalRepair.id || 1),
+                    productName: `${trackingModalRepair.brand} ${trackingModalRepair.model}`.trim(),
+                    subtitle:
+                      language === 'ar'
+                        ? `تتبع الزبون: ${trackingModalRepair.customerName}`
+                        : `Suivi: ${trackingModalRepair.customerName}`,
+                    price: trackingModalRepair.agreedPrice,
+                    code: trackingUrl,
+                    displayCode: trackingModalRepair.repairNumber,
+                    hidePrice: true,
+                    copies: 1,
+                  };
+                  setTrackingModalRepair(null);
+                  setStickerModalState({
+                    isOpen: true,
+                    customItems: [item],
+                    codeMode: 'qr',
+                    sourceTab: 'custom',
+                  });
+                }}
+                className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-bold transition cursor-pointer"
+              >
+                <QrCode className="w-4 h-4" />
+                <span>{language === 'ar' ? 'نسخ / ورقة A4 QR' : 'Planche A4 / Copies'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   navigator.clipboard?.writeText(trackingUrl);
                   success(language === 'ar' ? 'تم نسخ رابط التتبع بنجاح!' : 'Lien de suivi copié !');
@@ -2327,6 +2439,16 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch }) => {
         details={approvalConfig.details}
         payload={approvalConfig.payload}
         onApproved={approvalConfig.onApproved}
+      />
+
+      {/* QR & Barcode Sticker Studio Modal */}
+      <StickerPrintModal
+        isOpen={stickerModalState.isOpen}
+        onClose={() => setStickerModalState({ isOpen: false })}
+        products={[]}
+        initialCustomItems={stickerModalState.customItems}
+        initialCodeMode={stickerModalState.codeMode}
+        initialSourceTab={stickerModalState.sourceTab}
       />
     </div>
   );

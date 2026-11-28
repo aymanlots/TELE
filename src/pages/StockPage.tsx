@@ -19,6 +19,8 @@ import {
   RefreshCw,
   FileText,
   Minus,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   db,
@@ -99,6 +101,7 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
   const [formBarcode, setFormBarcode] = useState('');
   const [formImage, setFormImage] = useState<string | undefined>(undefined);
   const [formNotes, setFormNotes] = useState('');
+  const [showAdvancedFields, setShowAdvancedFields] = useState(false);
 
   // IMEI state for phones
   const [formImeiList, setFormImeiList] = useState<IMEIItem[]>([]);
@@ -137,6 +140,13 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
     }
   }, [initialSearch]);
 
+  useEffect(() => {
+    if (initialAction === 'add') {
+      resetForm();
+      setIsEditModalOpen(true);
+    }
+  }, [initialAction]);
+
   const resetForm = () => {
     setEditingProduct(null);
     setFormName('');
@@ -152,6 +162,7 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
     setFormNotes('');
     setFormImeiList([]);
     setSingleImeiInput('');
+    setShowAdvancedFields(false);
   };
 
   const handleOpenAdd = () => {
@@ -173,6 +184,7 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
     setFormImage(p.image);
     setFormNotes(p.notes || '');
     setFormImeiList(p.imeiList ? [...p.imeiList] : []);
+    setShowAdvancedFields(false);
     setIsEditModalOpen(true);
   };
 
@@ -677,7 +689,7 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
               className="flex items-center justify-center gap-1.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 text-[#FFD700] border border-yellow-500/35 font-bold transition px-3.5 py-2 text-xs cursor-pointer"
             >
               <QrCode className="w-4 h-4" />
-              <span>{language === 'ar' ? 'طبع تيكيت الكود بار (Étiquettes)' : 'Étiquettes Code-Barres'}</span>
+              <span>{language === 'ar' ? 'ملصقات QR والباركود' : 'Étiquettes QR & Code-Barres'}</span>
             </button>
 
             <button
@@ -1222,23 +1234,23 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
               </select>
             </div>
 
-            {/* Supplier */}
+            {/* Quantity (disabled if category = phone) */}
             <div>
               <label className="block font-medium text-neutral-300 mb-1">
-                {t.stock.supplier}
+                {t.stock.quantity} {formCategory === 'phone' && '(Calculée des IMEI)'}
               </label>
-              <select
-                value={formSupplierId || ''}
-                onChange={(e) => setFormSupplierId(e.target.value ? Number(e.target.value) : undefined)}
-                className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 focus:outline-hidden focus:border-amber-500/50"
-              >
-                <option value="">Aucun fournisseur sélectionné</option>
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+              <input
+                type="number"
+                min="0"
+                disabled={formCategory === 'phone'}
+                value={
+                  formCategory === 'phone'
+                    ? formImeiList.filter((i) => i.status === 'in_stock').length
+                    : formQuantity
+                }
+                onChange={(e) => setFormQuantity(parseInt(e.target.value, 10) || 0)}
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono disabled:opacity-60 disabled:cursor-not-allowed focus:outline-hidden focus:border-amber-500/50"
+              />
             </div>
 
             {/* Purchase Price */}
@@ -1275,56 +1287,8 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
               />
             </div>
 
-            {/* Wholesale Price */}
-            <div>
-              <label className="block font-medium text-neutral-300 mb-1">
-                {t.stock.wholesalePrice} (DH)
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={formWholesalePrice || ''}
-                onChange={(e) => setFormWholesalePrice(parseFloat(e.target.value) || 0)}
-                className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono focus:outline-hidden focus:border-amber-500/50"
-              />
-            </div>
-
-            {/* Quantity (disabled if category = phone) */}
-            <div>
-              <label className="block font-medium text-neutral-300 mb-1">
-                {t.stock.quantity} {formCategory === 'phone' && '(Calculée des IMEI)'}
-              </label>
-              <input
-                type="number"
-                min="0"
-                disabled={formCategory === 'phone'}
-                value={
-                  formCategory === 'phone'
-                    ? formImeiList.filter((i) => i.status === 'in_stock').length
-                    : formQuantity
-                }
-                onChange={(e) => setFormQuantity(parseInt(e.target.value, 10) || 0)}
-                className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono disabled:opacity-60 disabled:cursor-not-allowed focus:outline-hidden focus:border-amber-500/50"
-              />
-            </div>
-
-            {/* Low Stock Alert Threshold (minAlertQty - Partie 1 #12) */}
-            <div>
-              <label className="block font-medium text-neutral-300 mb-1">
-                {isAr ? 'حد التنبيه بنفاد المخزون' : "Seuil d'alerte stock faible"}
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={formMinAlertQty}
-                onChange={(e) => setFormMinAlertQty(parseInt(e.target.value, 10) || 0)}
-                className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-amber-400 font-mono focus:outline-hidden focus:border-amber-500/50"
-              />
-            </div>
-
             {/* Barcode */}
-            <div>
+            <div className="md:col-span-2">
               <label className="block font-medium text-neutral-300 mb-1">
                 {t.stock.barcode}
               </label>
@@ -1348,44 +1312,114 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
                 />
               </div>
             </div>
+          </div>
 
-            {/* Image Upload with Compression */}
-            <div>
-              <label className="block font-medium text-neutral-300 mb-1">
-                {t.stock.image}
-              </label>
-              <div className="flex items-center gap-3">
-                {formImage ? (
-                  <div className="relative w-12 h-12 rounded-lg overflow-hidden border border-neutral-700 shrink-0">
-                    <img src={formImage} alt="" className="w-full h-full object-cover" />
-                    <button
-                      type="button"
-                      onClick={() => setFormImage(undefined)}
-                      className="absolute inset-0 bg-black/60 flex items-center justify-center opacity-0 hover:opacity-100 text-rose-400 transition"
-                      title={t.stock.removeImage}
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="w-12 h-12 rounded-lg bg-neutral-950 border border-dashed border-neutral-800 flex items-center justify-center text-neutral-600 shrink-0">
-                    <Upload className="w-4 h-4" />
-                  </div>
-                )}
-                <label className="flex-1 cursor-pointer">
-                  <span className="block px-3 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-center text-neutral-300 font-medium transition">
-                    {formImage ? t.stock.changeImage : t.stock.uploadImage}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleImageUpload}
-                    className="hidden"
-                  />
+          {/* Progressive Disclosure Toggle for Secondary Product Fields */}
+          <button
+            type="button"
+            onClick={() => setShowAdvancedFields((prev) => !prev)}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-neutral-950/80 hover:bg-neutral-900 border border-neutral-800 hover:border-amber-500/40 text-amber-300 font-bold text-xs transition cursor-pointer"
+          >
+            <span>
+              {isAr
+                ? 'معلومات إضافية (المورد، سعر الجملة، حد التنبيه، الصورة)'
+                : 'Options avancées (Fournisseur, Gros, Alerte, Photo)'}
+            </span>
+            {showAdvancedFields ? (
+              <ChevronUp className="w-4 h-4 shrink-0" />
+            ) : (
+              <ChevronDown className="w-4 h-4 shrink-0" />
+            )}
+          </button>
+
+          {showAdvancedFields && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3.5 rounded-xl bg-neutral-950/60 border border-neutral-800">
+              {/* Supplier */}
+              <div>
+                <label className="block font-medium text-neutral-300 mb-1">
+                  {t.stock.supplier}
                 </label>
+                <select
+                  value={formSupplierId || ''}
+                  onChange={(e) => setFormSupplierId(e.target.value ? Number(e.target.value) : undefined)}
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 focus:outline-hidden focus:border-amber-500/50"
+                >
+                  <option value="">{isAr ? 'بدون مورد محدد' : 'Aucun fournisseur sélectionné'}</option>
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Wholesale Price */}
+              <div>
+                <label className="block font-medium text-neutral-300 mb-1">
+                  {t.stock.wholesalePrice} (DH)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={formWholesalePrice || ''}
+                  onChange={(e) => setFormWholesalePrice(parseFloat(e.target.value) || 0)}
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono focus:outline-hidden focus:border-amber-500/50"
+                />
+              </div>
+
+              {/* Low Stock Alert Threshold */}
+              <div>
+                <label className="block font-medium text-neutral-300 mb-1">
+                  {isAr ? 'حد التنبيه بنفاد المخزون' : "Seuil d'alerte stock faible"}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={formMinAlertQty}
+                  onChange={(e) => setFormMinAlertQty(parseInt(e.target.value, 10) || 0)}
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-amber-400 font-mono focus:outline-hidden focus:border-amber-500/50"
+                />
+              </div>
+
+              {/* Image Upload with Compression */}
+              <div>
+                <label className="block font-medium text-neutral-300 mb-1">
+                  {t.stock.image}
+                </label>
+                <div className="flex items-center gap-3">
+                  {formImage ? (
+                    <div className="relative w-12 h-12 rounded-lg overflow-hidden border border-neutral-700 shrink-0">
+                      <img src={formImage} alt="" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setFormImage(undefined)}
+                        className="absolute inset-0 bg-black/60 flex items-center justify-center opacity-0 hover:opacity-100 text-rose-400 transition"
+                        title={t.stock.removeImage}
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="w-12 h-12 rounded-lg bg-neutral-950 border border-dashed border-neutral-800 flex items-center justify-center text-neutral-600 shrink-0">
+                      <Upload className="w-4 h-4" />
+                    </div>
+                  )}
+                  <label className="flex-1 cursor-pointer">
+                    <span className="block px-3 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-center text-neutral-300 font-medium transition">
+                      {formImage ? t.stock.changeImage : t.stock.uploadImage}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Special IMEI Management Section for Phones */}
           {formCategory === 'phone' && (

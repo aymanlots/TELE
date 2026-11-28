@@ -508,6 +508,7 @@ export interface SyncOutboxItem {
   created_at: string;
   attempts: number;
   lastError?: string;
+  nextRetryAt?: string;
 }
 
 export interface SyncConflictItem {

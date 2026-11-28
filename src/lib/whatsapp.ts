@@ -8,6 +8,8 @@ import { WhatsAppTemplates, RepairOrder, RepairStatus } from '../types';
 
 export interface RepairTrackPayload {
   r: string; // repairNumber
+  ru?: string; // repair uuid for direct Firestore live listener
+  sh?: string; // shop phone ID for direct Firestore live listener
   c: string; // customerName
   p?: string; // customerPhone
   d: string; // device (brand + model)
@@ -28,10 +30,20 @@ export interface RepairTrackPayload {
 export function buildRepairTrackingUrl(
   repair: RepairOrder,
   storeName?: string,
-  storePhone?: string
+  storePhone?: string,
+  shopId?: string
 ): string {
+  let resolvedShopId = shopId?.trim() || repair.shop_id || '';
+  if (!resolvedShopId && typeof window !== 'undefined') {
+    try {
+      resolvedShopId = localStorage.getItem('golden_shop_phone_account') || '';
+    } catch {}
+  }
+
   const payload: RepairTrackPayload = {
     r: repair.repairNumber,
+    ru: repair.uuid,
+    sh: resolvedShopId || undefined,
     c: repair.customerName,
     p: repair.customerPhone,
     d: `${repair.brand} ${repair.model}`.trim(),

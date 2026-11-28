@@ -21,6 +21,7 @@ import {
   PlusCircle,
   MessageCircle,
   Package,
+  QrCode,
 } from 'lucide-react';
 import { db, createSaleTransaction, getStoreSettings, reserveNumber, withSyncMetadata, queueOutboxOperation, getPosBundles, savePosBundles } from '../db';
 import { Product, SaleItem, Customer, PaymentType, PriceType, Sale, Installment, CustomerType, PosBundle } from '../types';
@@ -38,6 +39,7 @@ import {
 import { ScanButton } from '../components/ScanButton';
 import { ReceiptPrintModal } from '../components/ReceiptPrintModal';
 import { UsedPhoneTradeInModal } from '../components/UsedPhoneTradeInModal';
+import { StickerPrintModal } from '../components/StickerPrintModal';
 import { extractIMEIFromRaw, playScanSuccessSound } from '../lib/scanner';
 import { getMoroccoDateString } from '../lib/dateUtils';
 import { GlassKpiCard, GoldInventoryBox3D } from '../components/GoldenGlassUI';
@@ -54,6 +56,7 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
   // Search & Catalog
   const [productSearch, setProductSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [isStickerModalOpen, setIsStickerModalOpen] = useState(false);
 
   // Cart
   const [cart, setCart] = useState<SaleItem[]>([]);
@@ -950,22 +953,32 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!requireFeature('pos_bundles', 'باكات الإكسسوارات السريعة (Bundles)', 'إنشاء باقات سريعة مخفضة تنقص من الستوك بكليكة واحدة.')) return;
-                  setIsBundleModalOpen(true);
-                }}
-                className="px-2.5 py-1 rounded-full bg-black/60 hover:bg-black/80 border border-yellow-500/30 text-[#FFD700] text-[11px] font-bold flex items-center gap-1 transition"
-              >
-                <Plus className="w-3 h-3" />
-                <span>{language === 'ar' ? 'إنشاء / إدارة الباكات' : 'Gérer les Packs'}</span>
-                {!isFeatureAllowed('pos_bundles') && (
-                  <span className="px-1 py-0.2 rounded bg-amber-500/25 text-amber-300 text-[9px] font-mono font-bold">
-                    PRO 🔒
-                  </span>
-                )}
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsStickerModalOpen(true)}
+                  className="px-2.5 py-1 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-yellow-500/35 text-[#FFD700] text-[11px] font-bold flex items-center gap-1 transition"
+                >
+                  <QrCode className="w-3 h-3" />
+                  <span>{language === 'ar' ? 'ملصقات QR' : 'Étiquettes QR'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!requireFeature('pos_bundles', 'باكات الإكسسوارات السريعة (Bundles)', 'إنشاء باقات سريعة مخفضة تنقص من الستوك بكليكة واحدة.')) return;
+                    setIsBundleModalOpen(true);
+                  }}
+                  className="px-2.5 py-1 rounded-full bg-black/60 hover:bg-black/80 border border-yellow-500/30 text-[#FFD700] text-[11px] font-bold flex items-center gap-1 transition"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>{language === 'ar' ? 'إنشاء / إدارة الباكات' : 'Gérer les Packs'}</span>
+                  {!isFeatureAllowed('pos_bundles') && (
+                    <span className="px-1 py-0.2 rounded bg-amber-500/25 text-amber-300 text-[9px] font-mono font-bold">
+                      PRO 🔒
+                    </span>
+                  )}
+                </button>
+              </div>
             </div>
 
             {/* Product Catalog Grid — Dashboard Glass Card Style */}
@@ -2077,6 +2090,14 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
           </div>
         </div>
       </Modal>
+
+      {/* QR & Barcode Sticker Modal from POS */}
+      <StickerPrintModal
+        isOpen={isStickerModalOpen}
+        onClose={() => setIsStickerModalOpen(false)}
+        products={products}
+        initialSourceTab="products"
+      />
     </div>
   );
 };

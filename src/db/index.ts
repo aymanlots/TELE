@@ -66,17 +66,21 @@ export function getDevicePrefix(): string {
     }
     const devId = getDeviceId().replace(/^dev_/, '').toUpperCase();
     const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-    let hash = 0;
+    let hash1 = 0;
+    let hash2 = 5381;
     for (let i = 0; i < devId.length; i++) {
-      hash = (hash * 31 + devId.charCodeAt(i)) >>> 0;
+      const ch = devId.charCodeAt(i);
+      hash1 = (hash1 * 31 + ch) >>> 0;
+      hash2 = (hash2 * 33 + ch + i) >>> 0;
     }
-    const letter = letters[hash % letters.length];
-    const digit = (hash % 9) + 1;
-    const prefix = `${letter}${digit}`;
+    const letter1 = letters[hash1 % letters.length];
+    const digit = (hash1 % 9) + 1;
+    const letter2 = letters[hash2 % letters.length];
+    const prefix = `${letter1}${digit}${letter2}`;
     localStorage.setItem(DEVICE_PREFIX_STORAGE_KEY, prefix);
     return prefix;
   } catch {
-    return 'A1';
+    return 'A1K';
   }
 }
 
@@ -486,10 +490,10 @@ export async function queueOutboxOperation(
       attempts: 0,
     });
 
-    // Asynchronously trigger Firebase sync without blocking local transaction
+    // Asynchronously trigger debounced Firebase sync without blocking local transaction
     if (typeof navigator !== 'undefined' && navigator.onLine) {
       import('../lib/firebaseSync')
-        .then((m) => m.processOutbox())
+        .then((m) => m.scheduleOutboxFlush(60))
         .catch(() => {});
     }
   } catch (err) {
@@ -789,31 +793,37 @@ export async function getNextBonNumber(): Promise<string> {
 
   if (typeof seqRec?.value === 'number') {
     baseSeq = seqRec.value;
-  } else {
-    await db.sales.each((s) => {
-      if (!s.bonNumber) return;
-      const match = s.bonNumber.match(/(\d{4})$/);
-      if (match) {
-        const n = parseInt(match[1], 10);
-        if (!isNaN(n) && n > baseSeq) {
-          baseSeq = n;
-        }
+  }
+  const deviceTag = `BON-${year}-${devPrefix}`;
+  await db.sales.each((s) => {
+    if (!s.bonNumber || !s.bonNumber.startsWith(deviceTag)) return;
+    const match = s.bonNumber.match(/(\d{4,})$/);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (!isNaN(n) && n > baseSeq) {
+        baseSeq = n;
       }
-    });
+    }
+  });
+
+  let nextNum = baseSeq + 1;
+  let candidate = `${deviceTag}${nextNum.toString().padStart(4, '0')}`;
+  while ((await db.sales.where('bonNumber').equals(candidate).count()) > 0) {
+    nextNum++;
+    candidate = `${deviceTag}${nextNum.toString().padStart(4, '0')}`;
   }
 
-  const nextNum = baseSeq + 1;
   await db.settings.put({
     key: 'seq_bon_g',
     value: nextNum,
     updated_at: new Date().toISOString(),
   });
 
-  return `BON-${year}-${devPrefix}${nextNum.toString().padStart(4, '0')}`;
+  return candidate;
 }
 
 /**
- * Generate next Repair Number with Device Prefix (REP-2026-A10001) strictly sequential without gaps.
+ * Generate next Repair Number with Device Prefix (REP-2026-A1K0001) strictly sequential without gaps.
  */
 export async function getNextRepairNumber(): Promise<string> {
   const devPrefix = getDevicePrefix();
@@ -823,31 +833,37 @@ export async function getNextRepairNumber(): Promise<string> {
 
   if (typeof seqRec?.value === 'number') {
     baseSeq = seqRec.value;
-  } else {
-    await db.repairs.each((r) => {
-      if (!r.repairNumber) return;
-      const match = r.repairNumber.match(/(\d{4})$/);
-      if (match) {
-        const n = parseInt(match[1], 10);
-        if (!isNaN(n) && n > baseSeq) {
-          baseSeq = n;
-        }
+  }
+  const deviceTag = `REP-${year}-${devPrefix}`;
+  await db.repairs.each((r) => {
+    if (!r.repairNumber || !r.repairNumber.startsWith(deviceTag)) return;
+    const match = r.repairNumber.match(/(\d{4,})$/);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (!isNaN(n) && n > baseSeq) {
+        baseSeq = n;
       }
-    });
+    }
+  });
+
+  let nextNum = baseSeq + 1;
+  let candidate = `${deviceTag}${nextNum.toString().padStart(4, '0')}`;
+  while ((await db.repairs.where('repairNumber').equals(candidate).count()) > 0) {
+    nextNum++;
+    candidate = `${deviceTag}${nextNum.toString().padStart(4, '0')}`;
   }
 
-  const nextNum = baseSeq + 1;
   await db.settings.put({
     key: 'seq_repair_r',
     value: nextNum,
     updated_at: new Date().toISOString(),
   });
 
-  return `REP-${year}-${devPrefix}${nextNum.toString().padStart(4, '0')}`;
+  return candidate;
 }
 
 /**
- * Generate next Purchase Order Number with Device Prefix (BA-2026-A10001).
+ * Generate next Purchase Order Number with Device Prefix (BA-2026-A1K0001).
  */
 export async function getNextPurchaseOrderNumber(): Promise<string> {
   const devPrefix = getDevicePrefix();
@@ -857,27 +873,33 @@ export async function getNextPurchaseOrderNumber(): Promise<string> {
 
   if (typeof seqRec?.value === 'number') {
     baseSeq = seqRec.value;
-  } else {
-    await db.supplierPurchaseOrders.each((po) => {
-      if (!po.bonNumber) return;
-      const match = po.bonNumber.match(/(\d{4})$/);
-      if (match) {
-        const n = parseInt(match[1], 10);
-        if (!isNaN(n) && n > baseSeq) {
-          baseSeq = n;
-        }
+  }
+  const deviceTag = `BA-${year}-${devPrefix}`;
+  await db.supplierPurchaseOrders.each((po) => {
+    if (!po.bonNumber || !po.bonNumber.startsWith(deviceTag)) return;
+    const match = po.bonNumber.match(/(\d{4,})$/);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (!isNaN(n) && n > baseSeq) {
+        baseSeq = n;
       }
-    });
+    }
+  });
+
+  let nextNum = baseSeq + 1;
+  let candidate = `${deviceTag}${nextNum.toString().padStart(4, '0')}`;
+  while ((await db.supplierPurchaseOrders.where('bonNumber').equals(candidate).count()) > 0) {
+    nextNum++;
+    candidate = `${deviceTag}${nextNum.toString().padStart(4, '0')}`;
   }
 
-  const nextNum = baseSeq + 1;
   await db.settings.put({
     key: 'seq_po_ba',
     value: nextNum,
     updated_at: new Date().toISOString(),
   });
 
-  return `BA-${year}-${devPrefix}${nextNum.toString().padStart(4, '0')}`;
+  return candidate;
 }
 
 /**
@@ -1070,6 +1092,7 @@ export async function createSaleTransaction(
       const newSale: Sale = withSyncMetadata({
         ...saleData,
         bonNumber,
+        provisionalNumber: saleData.provisionalNumber || bonNumber,
         subtotal: computedSubtotal,
         discountAmount: computedDiscount > 0 ? computedDiscount : undefined,
         originalTotalAmount: computedTotalAmount,
@@ -2189,6 +2212,7 @@ export async function createSupplierPurchaseOrderTransaction(
 
       const po = withSyncMetadata<SupplierPurchaseOrder>({
         bonNumber,
+        provisionalNumber: bonNumber,
         supplierId: supplier.id!,
         supplierUuid: supplier.uuid,
         supplierName: supplier.name,
@@ -2697,6 +2721,7 @@ export async function createRepairOrder(
         intakeDate,
         lockCode: encryptedLockCode,
         repairNumber,
+        provisionalNumber: data.provisionalNumber || repairNumber,
         netProfit: netProfitInit,
         technicianName: data.technicianName?.trim() || undefined,
         technicianCommissionRate: commRateInit > 0 ? commRateInit : undefined,
@@ -3371,12 +3396,14 @@ export async function processRecurringExpenses(): Promise<number> {
  */
 export async function addCustomExpenseCategory(key: string, name: string): Promise<void> {
   const cleanKey = key.trim().toLowerCase().replace(/\s+/g, '_');
-  await db.customExpenseCategories.put({
+  const existing = await db.customExpenseCategories.get(cleanKey);
+  const entry = withSyncMetadata({
     key: cleanKey,
     name: name.trim(),
-    uuid: generateUUID(),
-    updated_at: new Date().toISOString(),
+    uuid: existing?.uuid || cleanKey,
   });
+  await db.customExpenseCategories.put(entry);
+  await queueOutboxOperation('customExpenseCategories', existing ? 'update' : 'insert', entry);
 }
 
 /**
@@ -3384,7 +3411,8 @@ export async function addCustomExpenseCategory(key: string, name: string): Promi
  */
 export async function getCustomExpenseCategories(): Promise<{ key: string; name: string }[]> {
   try {
-    return await db.customExpenseCategories.toArray();
+    const rows = await db.customExpenseCategories.toArray();
+    return rows.filter((c) => !c.deleted_at);
   } catch {
     return [];
   }

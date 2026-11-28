@@ -1,9 +1,20 @@
 import React, { useState, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { AlertTriangle } from 'lucide-react';
+import {
+  AlertTriangle,
+  ShoppingCart,
+  QrCode,
+  Wrench,
+  ChevronDown,
+  ChevronUp,
+  Wallet,
+  BarChart3,
+} from 'lucide-react';
 import { db, getNetTotal } from '../db';
 import { CashClosureModal } from '../components/CashClosureModal';
 import { Modal } from '../components/Modal';
+import { SyncStatusBadge } from '../components/SyncStatusBadge';
+import { SyncConflictsModal } from '../components/SyncConflictsModal';
 import { formatMAD } from '../lib/currency';
 import { AppTab, Product } from '../types';
 import { getMoroccoDateString, getMoroccoYearMonth } from '../lib/dateUtils';
@@ -254,6 +265,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
 
   const [showCashClosureModal, setShowCashClosureModal] = useState(false);
   const [showLowStockModal, setShowLowStockModal] = useState(false);
+  const [showConflictsModal, setShowConflictsModal] = useState(false);
 
   // Live queries from Dexie
   const products =
@@ -265,7 +277,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     }, []) || [];
   const sales = useLiveQuery(() => db.sales.orderBy('id').reverse().toArray(), []) || [];
   const repairs = useLiveQuery(() => db.repairs.toArray(), []) || [];
-  const expenses = useLiveQuery(() => db.expenses.toArray(), []) || [];
+  const expenses =
+    useLiveQuery(async () => {
+      const list = await db.expenses.toArray();
+      return list.filter((e) => !e.deleted_at);
+    }, []) || [];
 
   const spareParts = useLiveQuery(() => db.spareParts.toArray(), []) || [];
   const customers = useLiveQuery(() => db.customers.toArray(), []) || [];
@@ -403,6 +419,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   };
 
   const [chartViewMode, setChartViewMode] = useState<'sections' | 'days'>('sections');
+  const [showAnalytics, setShowAnalytics] = useState<boolean>(false);
 
   // Derived display metrics from already-loaded Dexie data (read-only UI presentation)
   const allTimeSalesTotal = useMemo(
@@ -655,8 +672,95 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
 
   return (
     <div className="w-full space-y-4">
+      {/* Live Cloud Sync Indicator Bar (Darija) */}
+      <div
+        dir={isAr ? 'rtl' : 'ltr'}
+        className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/25 shadow-sm"
+      >
+        <div className="flex items-center gap-2 text-xs font-bold text-neutral-200">
+          <span>{isAr ? 'المزامنة السحابية:' : 'Sync Cloud :'}</span>
+          <SyncStatusBadge
+            showLastSync
+            onOpenConflicts={() => setShowConflictsModal(true)}
+            onOpenSettings={() => onNavigate('settings', { tab: 'data' })}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigate('settings', { tab: 'data' })}
+          className="text-[11px] font-bold text-amber-300 hover:text-amber-200 underline underline-offset-4 cursor-pointer"
+        >
+          {isAr ? 'تفاصيل المزامنة' : 'Détails sync'}
+        </button>
+      </div>
+
       {/* ========================================================
-          ROW 1: 3 TOP KPI CARDS (Centered content, unified rounded-2xl p-5, translucent frosted glass)
+          ACTION-FIRST QUICK DAILY WORKFLOW BAR (3 Large Primary Buttons + Cash & Alerts)
+          ======================================================== */}
+      <div dir={isAr ? 'rtl' : 'ltr'} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigate('pos')}
+          className="p-4 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-neutral-950 shadow-[0_10px_28px_rgba(251,191,36,0.3)] border border-amber-300 transition-all active:scale-[0.98] flex items-center justify-between gap-3 cursor-pointer text-start"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-neutral-950/15 flex items-center justify-center shrink-0">
+              <ShoppingCart className="w-5 h-5 stroke-[2.5]" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm sm:text-base font-black truncate">
+                {isAr ? 'بيع جديد (الكاشة)' : 'Nouvelle Vente (Caisse)'}
+              </div>
+              <div className="text-[11px] font-bold text-neutral-900/80 truncate">
+                {isAr ? 'تقطيع بون سريع بالباركود' : 'Encaissement & bon rapide'}
+              </div>
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('stock', { action: 'add' })}
+          className="p-4 rounded-2xl bg-black/40 hover:bg-black/55 backdrop-blur-md border border-amber-500/35 hover:border-amber-400/60 text-white shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition-all active:scale-[0.98] flex items-center justify-between gap-3 cursor-pointer text-start"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-400 flex items-center justify-center shrink-0">
+              <QrCode className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm sm:text-base font-black truncate">
+                {isAr ? 'إضافة سلعة بالسكان' : 'Ajouter un Produit'}
+              </div>
+              <div className="text-[11px] font-semibold text-neutral-300 truncate">
+                {isAr ? 'تسجيل منتج أو IMEI جديد' : 'Nouveau stock ou IMEI'}
+              </div>
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('repairs', { action: 'add' })}
+          className="p-4 rounded-2xl bg-black/40 hover:bg-black/55 backdrop-blur-md border border-amber-500/35 hover:border-amber-400/60 text-white shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition-all active:scale-[0.98] flex items-center justify-between gap-3 cursor-pointer text-start"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-400 flex items-center justify-center shrink-0">
+              <Wrench className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm sm:text-base font-black truncate">
+                {isAr ? 'إصلاح جديد (الورشة)' : 'Nouvelle Réparation'}
+              </div>
+              <div className="text-[11px] font-semibold text-neutral-300 truncate">
+                {isAr ? 'استلام هاتف وطباعة وصل' : 'Réception & ticket atelier'}
+              </div>
+            </div>
+          </div>
+        </button>
+      </div>
+
+      {/* ========================================================
+          ROW 1: 3 TOP KPI CARDS
           ======================================================== */}
       <div dir="ltr" className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* CARD 1 (LEFT): مبيعات وطلبات اليوم */}
@@ -734,8 +838,63 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       </div>
 
       {/* ========================================================
-          ROW 2: BIG 3D CHART & CURVE CARD BOTTOM (مبيان ومنحنى المشروع)
+          QUICK STORE STATUS BAR + COLLAPSIBLE 3D ANALYTICS TOGGLE
           ======================================================== */}
+      <div
+        dir={isAr ? 'rtl' : 'ltr'}
+        className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_24px_rgba(0,0,0,0.35)]"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowCashClosureModal(true)}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-300 font-bold text-xs transition cursor-pointer"
+          >
+            <Wallet className="w-4 h-4" />
+            <span>{isAr ? 'إغلاق صندوق اليوم' : 'Clôture Caisse du Jour'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowLowStockModal(true)}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border font-bold text-xs transition cursor-pointer ${
+              lowStockProducts.length > 0
+                ? 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/35 text-rose-300'
+                : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/35 text-emerald-300'
+            }`}
+          >
+            <AlertTriangle className="w-4 h-4" />
+            <span>
+              {isAr
+                ? `تنبيهات النواقص (${lowStockProducts.length})`
+                : `Alertes Stock (${lowStockProducts.length})`}
+            </span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowAnalytics((prev) => !prev)}
+          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-amber-500/30 text-amber-300 font-black text-xs transition cursor-pointer ms-auto"
+        >
+          <BarChart3 className="w-4 h-4 text-amber-400" />
+          <span>
+            {showAnalytics
+              ? isAr
+                ? 'إخفاء التحليلات والمبيان (3D)'
+                : 'Masquer les Graphiques (3D)'
+              : isAr
+              ? 'عرض التحليلات والمبيان المالي (3D)'
+              : 'Voir Graphiques & Analyses (3D)'}
+          </span>
+          {showAnalytics ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+        </button>
+      </div>
+
+      {/* ========================================================
+          ROW 2: BIG 3D CHART & CURVE CARD BOTTOM (Collapsible)
+          ======================================================== */}
+      {showAnalytics && (
       <div
         dir="ltr"
         className="bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.12)] relative overflow-hidden min-h-[350px] flex flex-col justify-between"
@@ -1040,6 +1199,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           </div>
         </div>
       </div>
+      )}
 
       {/* Daily Cash Closure Modal */}
       <CashClosureModal
@@ -1087,6 +1247,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           )}
         </div>
       </Modal>
+
+      {/* Sync Conflicts Manual Resolver Modal */}
+      <SyncConflictsModal
+        isOpen={showConflictsModal}
+        onClose={() => setShowConflictsModal(false)}
+      />
     </div>
   );
 };

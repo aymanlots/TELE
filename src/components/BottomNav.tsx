@@ -41,35 +41,55 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   const { canAccess, isOwnerMode } = useAccessAuth();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
 
-  const mainTabs: { id: AppTab; label: string; icon: React.FC<{ className?: string }>; badge?: number }[] = isOwnerMode
+  const mainTabs: {
+    id: AppTab;
+    matchTabs: AppTab[];
+    label: string;
+    icon: React.FC<{ className?: string }>;
+    badge?: number;
+  }[] = isOwnerMode
     ? [
-        { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
-        { id: 'pos', label: t.nav.pos, icon: Receipt },
-        { id: 'stock', label: t.nav.stock, icon: Boxes, badge: lowStockCount },
-        { id: 'bons', label: t.nav.bons, icon: History },
+        { id: 'dashboard', matchTabs: ['dashboard'], label: t.nav.dashboard, icon: LayoutDashboard },
+        { id: 'pos', matchTabs: ['pos', 'bons'], label: language === 'ar' ? 'الكاشة' : 'Caisse', icon: Receipt },
+        { id: 'stock', matchTabs: ['stock'], label: t.nav.stock, icon: Boxes, badge: lowStockCount },
+        {
+          id: 'repairs',
+          matchTabs: ['repairs', 'spare-parts', 'warranty'],
+          label: language === 'ar' ? 'الورشة' : 'Atelier',
+          icon: Wrench,
+          badge: openRepairsCount,
+        },
       ]
     : [
-        { id: 'pos', label: t.nav.pos, icon: Receipt },
-        { id: 'stock', label: t.nav.stock, icon: Boxes, badge: lowStockCount },
-        { id: 'repairs', label: t.nav.repairs, icon: Wrench, badge: openRepairsCount },
-        { id: 'bons', label: t.nav.bons, icon: History },
+        { id: 'pos', matchTabs: ['pos', 'bons'], label: language === 'ar' ? 'الكاشة' : 'Caisse', icon: Receipt },
+        { id: 'stock', matchTabs: ['stock'], label: t.nav.stock, icon: Boxes, badge: lowStockCount },
+        {
+          id: 'repairs',
+          matchTabs: ['repairs', 'spare-parts', 'warranty'],
+          label: language === 'ar' ? 'الورشة' : 'Atelier',
+          icon: Wrench,
+          badge: openRepairsCount,
+        },
+        { id: 'customers', matchTabs: ['customers', 'suppliers'], label: t.nav.customers, icon: Users },
       ];
 
   const allMoreTabs: { id: AppTab; label: string; icon: React.FC<{ className?: string }>; badge?: number }[] = [
+    { id: 'bons', label: t.nav.bons, icon: History },
     { id: 'spare-parts', label: t.nav.spareParts, icon: Cpu, badge: lowSparePartsCount },
-    ...(isOwnerMode ? [{ id: 'repairs' as AppTab, label: t.nav.repairs, icon: Wrench, badge: openRepairsCount }] : []),
-    { id: 'expenses', label: t.nav.expenses, icon: Wallet },
-    { id: 'reports', label: language === 'ar' ? 'التقارير المالية' : 'Rapports', icon: BarChart3 },
-    { id: 'activity', label: language === 'ar' ? 'سجل الأنشطة' : 'Journal d\'activité', icon: Activity },
     { id: 'warranty', label: t.nav.warranty, icon: ShieldCheck, badge: openSavCount },
     { id: 'customers', label: t.nav.customers, icon: Users },
     { id: 'suppliers', label: t.nav.suppliers, icon: Truck },
+    { id: 'reports', label: language === 'ar' ? 'التقارير المالية' : 'Rapports', icon: BarChart3 },
+    { id: 'expenses', label: t.nav.expenses, icon: Wallet },
+    { id: 'activity', label: language === 'ar' ? 'سجل الأنشطة' : "Journal d'activité", icon: Activity },
     { id: 'settings', label: t.nav.settings, icon: Settings },
   ];
 
   const moreTabs = allMoreTabs.filter((tab) => canAccess(tab.id));
 
-  const isMoreActive = moreTabs.some((tab) => tab.id === activeTab);
+  const isMoreActive =
+    !mainTabs.some((t) => t.matchTabs.includes(activeTab)) &&
+    moreTabs.some((tab) => tab.id === activeTab);
 
   const handleSelect = (tab: AppTab) => {
     onSelectTab(tab);
@@ -100,7 +120,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 max-h-[60vh] overflow-y-auto">
               {moreTabs.map((tab) => {
                 const Icon = tab.icon;
                 const isActive = activeTab === tab.id;
@@ -108,14 +128,14 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                   <button
                     key={tab.id}
                     onClick={() => handleSelect(tab.id)}
-                    className={`p-4 rounded-2xl flex flex-col items-center justify-center gap-2.5 transition active:scale-95 border ${
+                    className={`p-3.5 rounded-2xl flex flex-col items-center justify-center gap-2 transition active:scale-95 border ${
                       isActive
                         ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-md font-bold'
                         : 'bg-neutral-950 text-neutral-300 border-neutral-800 hover:border-neutral-700'
                     }`}
                   >
                     <div className="relative">
-                      <Icon className={`w-6 h-6 ${isActive ? 'text-amber-400' : 'text-neutral-400'}`} />
+                      <Icon className={`w-5 h-5 ${isActive ? 'text-amber-400' : 'text-neutral-400'}`} />
                       {tab.badge !== undefined && tab.badge > 0 && (
                         <span className="absolute -top-1.5 -end-2 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white">
                           {tab.badge}
@@ -141,7 +161,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <div className="max-w-md mx-auto grid grid-cols-5 gap-1 items-center">
           {mainTabs.map((tab) => {
             const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
+            const isActive = tab.matchTabs.includes(activeTab);
             return (
               <button
                 key={tab.id}

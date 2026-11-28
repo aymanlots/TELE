@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Settings,
   Download,
@@ -22,11 +23,13 @@ import {
   UserPlus,
   Crown,
   LogOut,
+  Cloud,
 } from 'lucide-react';
 import { useLicensePlan } from '../lib/licensePlan';
 import { useAccessAuth } from '../lib/accessAuth';
 import { useOnlineStatus } from '../lib/usePWAInstall';
 import {
+  db,
   getStoreSettings,
   saveStoreSettings,
   exportDatabaseJson,
@@ -43,6 +46,18 @@ import { useI18n } from '../i18n';
 import { useTheme } from '../lib/theme';
 import { compressImage } from '../lib/image';
 import { usePWAInstall } from '../lib/usePWAInstall';
+import { CompactDownloadButton } from '../components/PWAInstallButton';
+import { SyncStatusBadge } from '../components/SyncStatusBadge';
+import { SyncConflictsModal } from '../components/SyncConflictsModal';
+import {
+  subscribeSyncStatus,
+  getSyncStatusSnapshot,
+  triggerCloudSync,
+  retryFailedOutboxItems,
+  clearFailedOutboxItems,
+  MAX_OUTBOX_ATTEMPTS,
+  SyncStatusSnapshot,
+} from '../lib/firebaseSync';
 import {
   DEFAULT_WHATSAPP_TEMPLATES_AR,
   DEFAULT_WHATSAPP_TEMPLATES_FR,
@@ -57,9 +72,10 @@ import { todayMA, nowMA } from '../lib/dateUtils';
 
 interface SettingsPageProps {
   onSettingsSaved?: () => void;
+  initialTab?: 'store' | 'account' | 'data';
 }
 
-export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) => {
+export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, initialTab }) => {
   const { language, setLanguage, t } = useI18n();
   const { theme, setTheme } = useTheme();
   const { success, error } = useToast();
@@ -107,6 +123,33 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
 
   const { setAutoLockMinutesState, changePin, can, logout, activePhone } = useAccessAuth();
   const isOnline = useOnlineStatus();
+
+  // Active Settings Tab (1: Store & Print, 2: Account & Team & Code, 3: WhatsApp & Data)
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'store' | 'account' | 'data'>(
+    initialTab || 'store'
+  );
+  const [syncSnap, setSyncSnap] = useState<SyncStatusSnapshot>(() => getSyncStatusSnapshot());
+  const [showConflictsModal, setShowConflictsModal] = useState(false);
+
+  const outboxDiagnosticItems =
+    useLiveQuery(async () => {
+      try {
+        const all = await db.outbox.toArray();
+        return all.filter((item) => (item.attempts || 0) > 0 || Boolean(item.lastError));
+      } catch {
+        return [];
+      }
+    }, []) || [];
+
+  useEffect(() => {
+    return subscribeSyncStatus((next) => setSyncSnap(next));
+  }, []);
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveSettingsTab(initialTab);
+    }
+  }, [initialTab]);
 
   // Dialogs
   const [showClearConfirm, setShowClearConfirm] = useState(false);
@@ -156,8 +199,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
   }, [language]);
 
   // Save Store Settings
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveSettings = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     try {
       const current = await getStoreSettings();
       const updated: StoreSettings = {
@@ -401,6 +444,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
 
         {/* Quick Account Actions */}
         <div className="flex flex-wrap items-center gap-2">
+          <SyncStatusBadge
+            onOpenConflicts={() => setShowConflictsModal(true)}
+            onOpenSettings={() => setActiveSettingsTab('data')}
+          />
+
           <button
             type="button"
             onClick={() => {
@@ -419,9 +467,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
             <button
               type="button"
               onClick={() => {
-                document
-                  .getElementById('team-accounts-section')
-                  ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                setActiveSettingsTab('account');
+                setTimeout(() => {
+                  document
+                    .getElementById('team-accounts-section')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }, 60);
               }}
               className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-amber-300 border border-amber-500/30 font-bold text-xs transition cursor-pointer"
             >
@@ -429,6 +480,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
               <span>{language === 'ar' ? 'حسابات العمال' : 'Employés'}</span>
             </button>
           )}
+
+          <CompactDownloadButton />
 
           <button
             type="button"
@@ -444,9 +497,51 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
         </div>
       </div>
 
-      {/* 2-Column Layout */}
+      {/* 3 Clean Settings Tabs */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1.5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_24px_rgba(0,0,0,0.4)]">
+        <button
+          type="button"
+          onClick={() => setActiveSettingsTab('store')}
+          className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black transition cursor-pointer ${
+            activeSettingsTab === 'store'
+              ? 'bg-amber-400 text-neutral-950 shadow-md'
+              : 'text-white/85 hover:text-white hover:bg-white/8'
+          }`}
+        >
+          <Store className={`w-4 h-4 ${activeSettingsTab === 'store' ? 'text-neutral-950' : 'text-amber-400'}`} />
+          <span>{language === 'ar' ? 'معلومات المحل والطباعة' : 'Magasin & Impression'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSettingsTab('account')}
+          className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black transition cursor-pointer ${
+            activeSettingsTab === 'account'
+              ? 'bg-amber-400 text-neutral-950 shadow-md'
+              : 'text-white/85 hover:text-white hover:bg-white/8'
+          }`}
+        >
+          <Lock className={`w-4 h-4 ${activeSettingsTab === 'account' ? 'text-neutral-950' : 'text-amber-400'}`} />
+          <span>{language === 'ar' ? 'الحساب والخدامة والكود' : 'Compte, Code & Équipe'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSettingsTab('data')}
+          className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black transition cursor-pointer ${
+            activeSettingsTab === 'data'
+              ? 'bg-amber-400 text-neutral-950 shadow-md'
+              : 'text-white/85 hover:text-white hover:bg-white/8'
+          }`}
+        >
+          <MessageCircle className={`w-4 h-4 ${activeSettingsTab === 'data' ? 'text-neutral-950' : 'text-emerald-400'}`} />
+          <span>{language === 'ar' ? 'الواتساب والبيانات' : 'WhatsApp & Données'}</span>
+        </button>
+      </div>
+
+      {/* TAB 1: STORE INFO, PRINTING & DISPLAY */}
+      {activeSettingsTab === 'store' && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column: Store Profile & Settings (7 cols) */}
         <div className="lg:col-span-7 space-y-6">
           <form onSubmit={handleSaveSettings} className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)] space-y-4 text-xs">
             <h2 className="text-sm font-bold text-neutral-100 flex items-center gap-2 border-b border-neutral-800 pb-3">
@@ -657,14 +752,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
               </button>
             </div>
           </form>
+        </div>
 
+        <div className="lg:col-span-5 space-y-6">
           {/* Preferences (Language & Theme) */}
           <div className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)] space-y-4 text-xs">
             <h2 className="text-sm font-bold text-neutral-100 border-b border-neutral-800 pb-3">
               {language === 'ar' ? 'المظهر واللغة' : 'Affichage & Langue'}
             </h2>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <div>
                 <label className="block text-neutral-300 font-medium mb-1.5">
                   {t.settings.languageSettings}
@@ -752,8 +849,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
               </div>
             </div>
           </div>
+        </div>
+      </div>
+      )}
 
-          {/* License & Plan Tier Management Card (Client View + Secret 5-Click Reseller Trigger on Crown Icon) */}
+      {/* TAB 2: ACCOUNT, SECURITY, TEAM & SUBSCRIPTION */}
+      {activeSettingsTab === 'account' && (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-6 space-y-6">
+          {/* License & Plan Tier Management Card */}
           <div className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)] space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
               <div className="flex items-center gap-2.5">
@@ -956,10 +1060,294 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
                   </div>
                 </div>
 
+                <div className="pt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => handleSaveSettings()}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold transition shadow-sm cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{t.save}</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
+        </div>
 
+        <div className="lg:col-span-6 space-y-6">
+          {/* Worker & Team Accounts Management + Phone Account Status */}
+          {can('manage_users') && (
+            <div
+              id="team-accounts-section"
+              className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)] space-y-4 text-xs"
+            >
+              <h2 className="text-sm font-bold text-neutral-100 flex items-center justify-between border-b border-neutral-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-amber-400" />
+                  <span>
+                    {language === 'ar'
+                      ? 'إدارة حسابات العمال (فريق المحل)'
+                      : 'Gestion des comptes employés'}
+                  </span>
+                </div>
+              </h2>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!newMemberName.trim()) {
+                    error(language === 'ar' ? 'المرجو إدخال اسم العامل أو الأدمين.' : 'Veuillez saisir le nom.');
+                    return;
+                  }
+                  if (newMemberPin.trim().length < 4) {
+                    error(
+                      language === 'ar'
+                        ? 'المرجو إدخال الكود السري الخاص بالعامل (4 أرقام على الأقل).'
+                        : 'Le code secret doit contenir au moins 4 chiffres.'
+                    );
+                    return;
+                  }
+                  const newMember: ShopMember = {
+                    id: generateUUID(),
+                    shop_id: shopId,
+                    full_name: newMemberName.trim(),
+                    phone: newMemberPhone.trim(),
+                    role: newMemberRole,
+                    pin_code: newMemberPin.trim(),
+                    active: true,
+                    created_at: new Date().toISOString(),
+                  };
+                  const updatedMembers = [...localMembers, newMember];
+                  setLocalMembers(updatedMembers);
+                  const current = await getStoreSettings();
+                  await saveStoreSettings({ ...current, shopMembers: updatedMembers });
+                  const targetShopPhone = normalizeShopPhoneNumber(activePhone || shopId || phone);
+                  if (targetShopPhone) {
+                    try {
+                      await setDoc(
+                        doc(firestore, 'shops', targetShopPhone),
+                        { shopMembers: updatedMembers, updated_at: new Date().toISOString() },
+                        { merge: true }
+                      );
+                      await syncShopMembersPhoneIndex(targetShopPhone, storeName.trim(), updatedMembers);
+                    } catch {}
+                  }
+                  setNewMemberName('');
+                  setNewMemberPhone('');
+                  setNewMemberPin('');
+                  success(
+                    language === 'ar'
+                      ? `تم إنشاء كود العامل (${newMember.pin_code}) لـ ${newMember.full_name} وربطه بحسابك بنجاح!`
+                      : `Compte ${newMember.full_name} (Code: ${newMember.pin_code}) ajouté avec succès !`
+                  );
+                }}
+                className="p-3.5 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2.5"
+              >
+                <div className="font-bold text-amber-400 flex items-center gap-1.5 text-[11px]">
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>
+                    {language === 'ar'
+                      ? 'إنشاء كود خاص بالعامل (يدخل به العامل عبر زر "دخول العامل" في شاشة البداية)'
+                      : 'Créer un code secret pour un Employé (accès via le bouton Employé)'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={newMemberName}
+                    onChange={(e) => setNewMemberName(e.target.value)}
+                    placeholder={language === 'ar' ? 'اسم العامل (مثلاً: أمين — العامل)' : 'Nom complet'}
+                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-2.5 py-2 text-neutral-100"
+                  />
+                  <input
+                    type="tel"
+                    value={newMemberPhone}
+                    onChange={(e) => setNewMemberPhone(e.target.value)}
+                    placeholder={language === 'ar' ? 'رقم واتساب العامل (اختياري 06...)' : 'Numéro WhatsApp (Optionnel)'}
+                    dir="ltr"
+                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-2.5 py-2 text-amber-300 font-mono"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={newMemberRole}
+                    onChange={(e) => setNewMemberRole(e.target.value as UserRole)}
+                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-2.5 py-2 text-neutral-100 font-bold"
+                  >
+                    <option value="employee">
+                      {language === 'ar'
+                        ? 'العامل (Employé) — الخدمة والستوك زيد/نقص بدون رؤية المال'
+                        : 'Employé — Opérations & Stock (+/-) sans finances'}
+                    </option>
+                    <option value="owner">
+                      {language === 'ar'
+                        ? 'الأدمين (Admin) — صلاحية كاملة + الأرباح والمالية'
+                        : 'Admin — Accès complet & Finances'}
+                    </option>
+                  </select>
+
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={newMemberPin}
+                    onChange={(e) => setNewMemberPin(e.target.value)}
+                    placeholder={language === 'ar' ? 'الكود الذي ستعطيه للعامل (مثال: 5566)' : 'Code secret à donner à l’employé'}
+                    className="w-full bg-neutral-900 border border-emerald-500/40 rounded-lg px-2.5 py-2 text-center font-mono font-bold tracking-widest text-emerald-300"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold transition cursor-pointer"
+                >
+                  {language === 'ar' ? '+ إنشاء كود العامل وربطه بالمحل' : '+ Créer le code employé'}
+                </button>
+              </form>
+
+              {localMembers.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold text-neutral-300">
+                    {language === 'ar'
+                      ? `حسابات وأكواد العمال المسجلة (${localMembers.length}) :`
+                      : `Comptes et codes employés enregistrés (${localMembers.length}) :`}
+                  </div>
+                  {localMembers.map((m) => (
+                    <div
+                      key={m.id}
+                      className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <div className="font-bold text-neutral-100 flex items-center gap-2">
+                          <span>{m.full_name}</span>
+                          <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px]">
+                            {getRoleLabel(m.role, language)}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-neutral-300 font-mono mt-1 flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-black">
+                            {language === 'ar' ? `كود العامل: ${m.pin_code}` : `Code: ${m.pin_code}`}
+                          </span>
+                          {m.phone ? <span>WhatsApp: {m.phone}</span> : null}
+                          <span className="text-[10px] text-neutral-400">
+                            • {m.active ? (language === 'ar' ? 'نشط' : 'Actif') : (language === 'ar' ? 'معطل' : 'Inactif')}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const next = localMembers.map((item) =>
+                              item.id === m.id ? { ...item, active: !item.active } : item
+                            );
+                            setLocalMembers(next);
+                            const current = await getStoreSettings();
+                            await saveStoreSettings({ ...current, shopMembers: next });
+                            const targetShopPhone = normalizeShopPhoneNumber(activePhone || shopId || phone);
+                            if (targetShopPhone) {
+                              try {
+                                await setDoc(
+                                  doc(firestore, 'shops', targetShopPhone),
+                                  { shopMembers: next, updated_at: new Date().toISOString() },
+                                  { merge: true }
+                                );
+                                await syncShopMembersPhoneIndex(targetShopPhone, storeName.trim(), next);
+                              } catch {}
+                            }
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                            m.active
+                              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                              : 'bg-neutral-800 text-neutral-400 border-neutral-700'
+                          }`}
+                        >
+                          {m.active
+                            ? language === 'ar'
+                              ? 'نشط'
+                              : 'Actif'
+                            : language === 'ar'
+                            ? 'معطل'
+                            : 'Inactif'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const next = localMembers.filter((item) => item.id !== m.id);
+                            setLocalMembers(next);
+                            const current = await getStoreSettings();
+                            await saveStoreSettings({ ...current, shopMembers: next });
+                            const targetShopPhone = normalizeShopPhoneNumber(activePhone || shopId || phone);
+                            if (targetShopPhone) {
+                              try {
+                                await setDoc(
+                                  doc(firestore, 'shops', targetShopPhone),
+                                  { shopMembers: next, updated_at: new Date().toISOString() },
+                                  { merge: true }
+                                );
+                                await syncShopMembersPhoneIndex(targetShopPhone, storeName.trim(), next);
+                              } catch {}
+                            }
+                            success(language === 'ar' ? 'تم حذف المستخدم.' : 'Membre supprimé.');
+                          }}
+                          className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 transition cursor-pointer"
+                          title={language === 'ar' ? 'حذف' : 'Supprimer'}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Clean Phone Account Status Card */}
+              <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-neutral-300 font-bold text-xs">
+                      {language === 'ar' ? 'رقم هاتف الحساب:' : 'Numéro du compte :'}
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          isOnline ? 'bg-emerald-400' : 'bg-amber-400'
+                        }`}
+                      />
+                      <span>{isOnline ? (language === 'ar' ? 'متصل' : 'Connecté') : language === 'ar' ? 'محلي' : 'Local'}</span>
+                    </span>
+                  </div>
+                  <div className="font-mono font-bold text-amber-400 text-sm" dir="ltr">
+                    {activePhone || getCurrentShopId() || phone || '06xxxxxxxx'}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    logout();
+                    success(language === 'ar' ? 'تم تسجيل الخروج بنجاح.' : 'Déconnecté.');
+                  }}
+                  className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-bold border border-rose-500/30 cursor-pointer transition shrink-0"
+                >
+                  {language === 'ar' ? 'تسجيل الخروج / تبديل الرقم' : 'Changer de numéro'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+      )}
+
+      {/* TAB 3: WHATSAPP TEMPLATES & DATA PROTECTION */}
+      {activeSettingsTab === 'data' && (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-7 space-y-6">
           {/* WhatsApp Message Templates Customizer Card */}
           <div className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)] space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
@@ -1115,12 +1503,192 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
                 )}
               </div>
             </div>
+
+            <div className="pt-2 border-t border-neutral-800 flex justify-end">
+              <button
+                type="button"
+                onClick={() => handleSaveSettings()}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold transition shadow-sm cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{t.save}</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Right Column: Account Data Protection + Team + PWA (5 cols) */}
+        {/* Right Column: Cloud Sync Status + Account Data Protection + PWA (5 cols) */}
         <div className="lg:col-span-5 space-y-6">
-          {/* Automatic Account Protection & Reset Panel (Manual JSON export/import removed to prevent trial transfer abuse) */}
+          {/* Cloud Sync Status & Diagnostics Panel */}
+          <div className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)] space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
+              <h2 className="text-sm font-bold text-neutral-100 flex items-center gap-2">
+                <Cloud className="w-4 h-4 text-amber-400" />
+                <span>
+                  {language === 'ar' ? 'حالة المزامنة السحابية (Sync Status)' : 'Statut Sync Cloud'}
+                </span>
+              </h2>
+              <SyncStatusBadge
+                onOpenConflicts={() => setShowConflictsModal(true)}
+                onOpenSettings={() => {}}
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800">
+                <div className="text-[10px] text-neutral-400">
+                  {language === 'ar' ? 'قيد الانتظار' : 'En attente'}
+                </div>
+                <div className="text-base font-mono font-black text-amber-300">
+                  {syncSnap.pendingCount}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800">
+                <div className="text-[10px] text-neutral-400">
+                  {language === 'ar' ? 'أخطاء' : 'Erreurs'}
+                </div>
+                <div className="text-base font-mono font-black text-rose-400">
+                  {syncSnap.failedCount}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800">
+                <div className="text-[10px] text-neutral-400">
+                  {language === 'ar' ? 'التعارضات' : 'Conflits'}
+                </div>
+                <div className="text-base font-mono font-black text-amber-400">
+                  {syncSnap.conflictCount}
+                </div>
+              </div>
+            </div>
+
+            {syncSnap.lastSyncedAt && (
+              <div className="text-[11px] text-neutral-300 flex items-center justify-between bg-neutral-950/70 px-3 py-2 rounded-lg border border-neutral-800">
+                <span>{language === 'ar' ? 'آخر مزامنة ناجحة:' : 'Dernière sync :'}</span>
+                <span className="font-mono text-emerald-300" dir="ltr">
+                  {syncSnap.lastSyncedAt.slice(0, 19).replace('T', ' ')}
+                </span>
+              </div>
+            )}
+
+            {syncSnap.lastError && (
+              <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-[11px] space-y-1">
+                <div className="font-black flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                  <span>{language === 'ar' ? 'آخر خطأ مسجل (lastError):' : 'Dernière erreur :'}</span>
+                </div>
+                <div className="font-mono break-all text-rose-300" dir="ltr">
+                  {syncSnap.lastError}
+                </div>
+              </div>
+            )}
+
+            {outboxDiagnosticItems.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold text-rose-300">
+                  {language === 'ar'
+                    ? `تفاصيل العمليات لي تعثرت (${outboxDiagnosticItems.length}):`
+                    : `Opérations en erreur (${outboxDiagnosticItems.length}) :`}
+                </div>
+                <div className="max-h-36 overflow-y-auto space-y-1.5 pe-1">
+                  {outboxDiagnosticItems.map((item) => (
+                    <div
+                      key={item.id || item.uuid}
+                      className="p-2 rounded-lg bg-neutral-950 border border-rose-500/30 text-[10px] space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between font-mono text-amber-300">
+                        <span>
+                          {item.table} ({item.operation})
+                        </span>
+                        <span
+                          className={
+                            item.attempts >= MAX_OUTBOX_ATTEMPTS ? 'text-rose-400 font-bold' : 'text-neutral-400'
+                          }
+                        >
+                          {item.attempts}/{MAX_OUTBOX_ATTEMPTS}
+                        </span>
+                      </div>
+                      {item.lastError && (
+                        <div className="font-mono text-rose-300 break-all" dir="ltr">
+                          {item.lastError}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={syncSnap.isSyncing || !isOnline}
+                onClick={async () => {
+                  const res = await triggerCloudSync();
+                  if (res.success) {
+                    success(language === 'ar' ? 'تمت المزامنة بنجاح ✓' : 'Synchronisation réussie ✓');
+                  } else {
+                    error(language === 'ar' ? 'تعذرت المزامنة، تحقق من التفاصيل.' : 'Erreur de synchronisation.');
+                  }
+                }}
+                className="flex-1 py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 font-black text-xs transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncSnap.isSyncing ? 'animate-spin' : ''}`} />
+                <span>{language === 'ar' ? 'مزامنة دابا' : 'Synchroniser'}</span>
+              </button>
+
+              {outboxDiagnosticItems.length > 0 && (
+                <button
+                  type="button"
+                  disabled={!isOnline}
+                  onClick={async () => {
+                    const res = await retryFailedOutboxItems();
+                    if (res.errors === 0) {
+                      success(language === 'ar' ? 'تمت إعادة المحاولة بنجاح ✓' : 'Nouvelle tentative réussie ✓');
+                    } else {
+                      error(language === 'ar' ? 'مازال كاين أخطاء فالإرسال.' : 'Erreurs persistantes.');
+                    }
+                  }}
+                  className="py-2 px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-bold text-xs transition cursor-pointer disabled:opacity-50"
+                >
+                  {language === 'ar' ? 'إعادة المحاولة' : 'Réessayer'}
+                </button>
+              )}
+
+              {syncSnap.failedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const count = await clearFailedOutboxItems();
+                    success(
+                      language === 'ar'
+                        ? `تم تجاهل ${count} عملية فاشلة.`
+                        : `${count} élément(s) échoué(s) ignoré(s).`
+                    );
+                  }}
+                  className="py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-bold text-xs transition cursor-pointer"
+                >
+                  {language === 'ar' ? 'تجاهل الفاشلة' : 'Ignorer échecs'}
+                </button>
+              )}
+
+              {syncSnap.conflictCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowConflictsModal(true)}
+                  className="w-full py-2 px-3 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-black text-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>
+                    {language === 'ar'
+                      ? `كاين تعارض (${syncSnap.conflictCount}) - شوفو وحلو دابا`
+                      : `Résoudre ${syncSnap.conflictCount} conflit(s)`}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Automatic Account Protection & Reset Panel */}
           {can('manage_backups') && (
             <div className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)] space-y-4 text-xs">
               <h2 className="text-sm font-bold text-neutral-100 flex items-center gap-2 border-b border-neutral-800 pb-3">
@@ -1157,273 +1725,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
             </div>
           )}
 
-          {/* Worker & Team Accounts Management (Owner only) */}
-          {can('manage_users') && (
-            <div
-              id="team-accounts-section"
-              className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)] space-y-4 text-xs"
-            >
-              <h2 className="text-sm font-bold text-neutral-100 flex items-center justify-between border-b border-neutral-800 pb-3">
-                <div className="flex items-center gap-2">
-                  <Users className="w-4 h-4 text-amber-400" />
-                  <span>
-                    {language === 'ar'
-                      ? 'إدارة حسابات العمال (فريق المحل)'
-                      : 'Gestion des comptes employés'}
-                  </span>
-                </div>
-              </h2>
-
-              {/* Add Worker / Admin with Personal Secret Code (Linked to Admin's Shop) */}
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!newMemberName.trim()) {
-                    error(language === 'ar' ? 'المرجو إدخال اسم العامل أو الأدمين.' : 'Veuillez saisir le nom.');
-                    return;
-                  }
-                  if (newMemberPin.trim().length < 4) {
-                    error(
-                      language === 'ar'
-                        ? 'المرجو إدخال الكود السري الخاص بالعامل (4 أرقام على الأقل).'
-                        : 'Le code secret doit contenir au moins 4 chiffres.'
-                    );
-                    return;
-                  }
-                  const newMember: ShopMember = {
-                    id: generateUUID(),
-                    shop_id: shopId,
-                    full_name: newMemberName.trim(),
-                    phone: newMemberPhone.trim(),
-                    role: newMemberRole,
-                    pin_code: newMemberPin.trim(),
-                    active: true,
-                    created_at: new Date().toISOString(),
-                  };
-                  const updatedMembers = [...localMembers, newMember];
-                  setLocalMembers(updatedMembers);
-                  const current = await getStoreSettings();
-                  await saveStoreSettings({ ...current, shopMembers: updatedMembers });
-                  const targetShopPhone = normalizeShopPhoneNumber(activePhone || shopId || phone);
-                  if (targetShopPhone) {
-                    try {
-                      await setDoc(
-                        doc(firestore, 'shops', targetShopPhone),
-                        { shopMembers: updatedMembers, updated_at: new Date().toISOString() },
-                        { merge: true }
-                      );
-                      await syncShopMembersPhoneIndex(targetShopPhone, storeName.trim(), updatedMembers);
-                    } catch {}
-                  }
-                  setNewMemberName('');
-                  setNewMemberPhone('');
-                  setNewMemberPin('');
-                  success(
-                    language === 'ar'
-                      ? `تم إنشاء كود العامل (${newMember.pin_code}) لـ ${newMember.full_name} وربطه بحسابك بنجاح!`
-                      : `Compte ${newMember.full_name} (Code: ${newMember.pin_code}) ajouté avec succès !`
-                  );
-                }}
-                className="p-3.5 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2.5"
-              >
-                <div className="font-bold text-amber-400 flex items-center gap-1.5 text-[11px]">
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>
-                    {language === 'ar'
-                      ? 'إنشاء كود خاص بالعامل (يدخل به العامل عبر زر "دخول العامل" في شاشة البداية)'
-                      : 'Créer un code secret pour un Employé (accès via le bouton Employé)'}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    required
-                    value={newMemberName}
-                    onChange={(e) => setNewMemberName(e.target.value)}
-                    placeholder={language === 'ar' ? 'اسم العامل (مثلاً: أمين — العامل)' : 'Nom complet'}
-                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-2.5 py-2 text-neutral-100"
-                  />
-                  <input
-                    type="tel"
-                    value={newMemberPhone}
-                    onChange={(e) => setNewMemberPhone(e.target.value)}
-                    placeholder={language === 'ar' ? 'رقم واتساب العامل (اختياري 06...)' : 'Numéro WhatsApp (Optionnel)'}
-                    dir="ltr"
-                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-2.5 py-2 text-amber-300 font-mono"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <select
-                    value={newMemberRole}
-                    onChange={(e) => setNewMemberRole(e.target.value as UserRole)}
-                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-2.5 py-2 text-neutral-100 font-bold"
-                  >
-                    <option value="employee">
-                      {language === 'ar'
-                        ? 'العامل (Employé) — الخدمة والستوك زيد/نقص بدون رؤية المال'
-                        : 'Employé — Opérations & Stock (+/-) sans finances'}
-                    </option>
-                    <option value="owner">
-                      {language === 'ar'
-                        ? 'الأدمين (Admin) — صلاحية كاملة + الأرباح والمالية'
-                        : 'Admin — Accès complet & Finances'}
-                    </option>
-                  </select>
-
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    required
-                    value={newMemberPin}
-                    onChange={(e) => setNewMemberPin(e.target.value)}
-                    placeholder={language === 'ar' ? 'الكود الذي ستعطيه للعامل (مثال: 5566)' : 'Code secret à donner à l’employé'}
-                    className="w-full bg-neutral-900 border border-emerald-500/40 rounded-lg px-2.5 py-2 text-center font-mono font-bold tracking-widest text-emerald-300"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold transition cursor-pointer"
-                >
-                  {language === 'ar' ? '+ إنشاء كود العامل وربطه بالمحل' : '+ Créer le code employé'}
-                </button>
-              </form>
-
-              {/* List of Configured Shop Members */}
-              {localMembers.length > 0 && (
-                <div className="space-y-2">
-                  <div className="text-[11px] font-bold text-neutral-300">
-                    {language === 'ar'
-                      ? `حسابات وأكواد العمال المسجلة (${localMembers.length}) :`
-                      : `Comptes et codes employés enregistrés (${localMembers.length}) :`}
-                  </div>
-                  {localMembers.map((m) => (
-                    <div
-                      key={m.id}
-                      className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-2"
-                    >
-                      <div>
-                        <div className="font-bold text-neutral-100 flex items-center gap-2">
-                          <span>{m.full_name}</span>
-                          <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px]">
-                            {getRoleLabel(m.role, language)}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-neutral-300 font-mono mt-1 flex flex-wrap items-center gap-2">
-                          <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-black">
-                            {language === 'ar' ? `كود العامل: ${m.pin_code}` : `Code: ${m.pin_code}`}
-                          </span>
-                          {m.phone ? <span>WhatsApp: {m.phone}</span> : null}
-                          <span className="text-[10px] text-neutral-400">
-                            • {m.active ? (language === 'ar' ? 'نشط' : 'Actif') : (language === 'ar' ? 'معطل' : 'Inactif')}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const next = localMembers.map((item) =>
-                              item.id === m.id ? { ...item, active: !item.active } : item
-                            );
-                            setLocalMembers(next);
-                            const current = await getStoreSettings();
-                            await saveStoreSettings({ ...current, shopMembers: next });
-                            const targetShopPhone = normalizeShopPhoneNumber(activePhone || shopId || phone);
-                            if (targetShopPhone) {
-                              try {
-                                await setDoc(
-                                  doc(firestore, 'shops', targetShopPhone),
-                                  { shopMembers: next, updated_at: new Date().toISOString() },
-                                  { merge: true }
-                                );
-                                await syncShopMembersPhoneIndex(targetShopPhone, storeName.trim(), next);
-                              } catch {}
-                            }
-                          }}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
-                            m.active
-                              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                              : 'bg-neutral-800 text-neutral-400 border-neutral-700'
-                          }`}
-                        >
-                          {m.active
-                            ? language === 'ar'
-                              ? 'نشط'
-                              : 'Actif'
-                            : language === 'ar'
-                            ? 'معطل'
-                            : 'Inactif'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const next = localMembers.filter((item) => item.id !== m.id);
-                            setLocalMembers(next);
-                            const current = await getStoreSettings();
-                            await saveStoreSettings({ ...current, shopMembers: next });
-                            const targetShopPhone = normalizeShopPhoneNumber(activePhone || shopId || phone);
-                            if (targetShopPhone) {
-                              try {
-                                await setDoc(
-                                  doc(firestore, 'shops', targetShopPhone),
-                                  { shopMembers: next, updated_at: new Date().toISOString() },
-                                  { merge: true }
-                                );
-                                await syncShopMembersPhoneIndex(targetShopPhone, storeName.trim(), next);
-                              } catch {}
-                            }
-                            success(language === 'ar' ? 'تم حذف المستخدم.' : 'Membre supprimé.');
-                          }}
-                          className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 transition cursor-pointer"
-                          title={language === 'ar' ? 'حذف' : 'Supprimer'}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Clean Phone Account Status Card (No technical Firebase details) */}
-              <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-neutral-300 font-bold text-xs">
-                      {language === 'ar' ? 'رقم هاتف الحساب:' : 'Numéro du compte :'}
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold">
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          isOnline ? 'bg-emerald-400' : 'bg-amber-400'
-                        }`}
-                      />
-                      <span>{isOnline ? (language === 'ar' ? 'متصل' : 'Connecté') : language === 'ar' ? 'محلي' : 'Local'}</span>
-                    </span>
-                  </div>
-                  <div className="font-mono font-bold text-amber-400 text-sm" dir="ltr">
-                    {activePhone || getCurrentShopId() || phone || '06xxxxxxxx'}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    logout();
-                    success(language === 'ar' ? 'تم تسجيل الخروج بنجاح.' : 'Déconnecté.');
-                  }}
-                  className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-bold border border-rose-500/30 cursor-pointer transition shrink-0"
-                >
-                  {language === 'ar' ? 'تسجيل الخروج / تبديل الرقم' : 'Changer de numéro'}
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* PWA Section */}
           <div className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)] space-y-3 text-xs">
             <h2 className="text-sm font-bold text-neutral-100 flex items-center gap-2 border-b border-neutral-800 pb-3">
@@ -1456,6 +1757,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
           </div>
         </div>
       </div>
+      )}
 
       {/* Clear All Data Confirm Dialog */}
       <ConfirmDialog
@@ -1557,6 +1859,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
           </div>
         </div>
       )}
+
+      {/* Sync Conflicts Manual Resolver Modal */}
+      <SyncConflictsModal
+        isOpen={showConflictsModal}
+        onClose={() => setShowConflictsModal(false)}
+      />
     </div>
   );
 };

@@ -4,22 +4,15 @@ import {
   Calculator,
   Settings,
   Wrench,
-  Banknote,
   BarChart3,
-  List,
   Users,
-  Truck,
-  ShieldCheck,
-  Sparkles,
   Lock,
   Crown,
   Package,
-  Cog,
   ChevronLeft,
   ChevronRight,
   PanelRightClose,
   PanelRightOpen,
-  ShieldAlert,
 } from 'lucide-react';
 import { AppTab, PlanFeatureKey } from '../types';
 import { useAccessAuth } from '../lib/accessAuth';
@@ -85,6 +78,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const allPrimaryMenuItems: {
     id: AppTab;
+    matchTabs: AppTab[];
     path: string;
     label: string;
     icon: React.FC<{ className?: string }>;
@@ -92,77 +86,59 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }[] = [
     {
       id: 'dashboard',
+      matchTabs: ['dashboard'],
       path: '/dashboard',
       label: isAr ? 'لوحة القيادة' : 'Tableau de Bord',
       icon: LayoutGrid,
     },
     {
       id: 'pos',
+      matchTabs: ['pos', 'bons'],
       path: '/pos',
-      label: isAr ? 'نقطة البيع (Caisse)' : 'Point de Vente',
+      label: isAr ? 'الكاشة والمبيعات' : 'Caisse & Bons',
       icon: Calculator,
     },
     {
       id: 'stock',
+      matchTabs: ['stock'],
       path: '/inventory',
       label: isAr ? 'المخزون (السلعة)' : 'Gestion du Stock',
       icon: Package,
       badge: lowStockCount && lowStockCount > 0 ? lowStockCount : undefined,
     },
     {
-      id: 'spare-parts',
-      path: '/spare-parts',
-      label: isAr ? 'قطع الغيار' : 'Pièces Détachées',
-      icon: Cog,
-    },
-    {
       id: 'repairs',
+      matchTabs: ['repairs', 'spare-parts', 'warranty'],
       path: '/repair',
-      label: isAr ? 'ورشة الإصلاح' : 'Atelier Réparation',
+      label: isAr ? 'الورشة والضمان' : 'Atelier & Garantie',
       icon: Wrench,
       badge: openRepairsCount && openRepairsCount > 0 ? openRepairsCount : undefined,
     },
     {
-      id: 'expenses',
-      path: '/expenses',
-      label: isAr ? 'المصاريف والديون' : 'Dépenses & Charges',
-      icon: Banknote,
+      id: 'customers',
+      matchTabs: ['customers', 'suppliers'],
+      path: '/customers',
+      label: isAr ? 'الزبناء والموردين' : 'Clients & Fournisseurs',
+      icon: Users,
     },
     {
       id: 'reports',
+      matchTabs: ['reports', 'expenses', 'activity'],
       path: '/reports',
-      label: isAr ? 'التقارير المالية' : 'Rapports Financiers',
+      label: isAr ? 'المالية والتقارير' : 'Finances & Rapports',
       icon: BarChart3,
     },
-    {
-      id: 'activity',
-      path: '/activities',
-      label: isAr ? 'سجل الأنشطة' : "Journal d'Activité",
-      icon: Sparkles,
-    },
-    {
-      id: 'bons',
-      path: '/orders',
-      label: isAr ? 'سجل المبيعات' : 'Historique des Bons',
-      icon: List,
-    },
   ];
 
-  const allSecondaryItems: {
-    id: AppTab;
-    path: string;
-    label: string;
-    icon: React.FC<{ className?: string }>;
-  }[] = [
-    { id: 'customers', path: '/customers', label: isAr ? 'الزبناء' : 'Clients', icon: Users },
-    { id: 'suppliers', path: '/suppliers', label: isAr ? 'الموردين' : 'Fournisseurs', icon: Truck },
-    { id: 'warranty', path: '/warranty', label: isAr ? 'الضمان' : 'Garantie', icon: ShieldCheck },
-    { id: 'settings', path: '/settings', label: isAr ? 'الإعدادات' : 'Paramètres', icon: Settings },
-    { id: 'platform-admin', path: '/platform-admin', label: isAr ? 'تحكم المنصة' : 'Admin Plateforme', icon: ShieldAlert },
-  ];
+  // Keep hubs where the current user can access at least one child route; resolve default route to first accessible tab
+  const primaryMenuItems = allPrimaryMenuItems
+    .map((item) => {
+      const firstAccessible = item.matchTabs.find((t) => canAccess(t));
+      return firstAccessible ? { ...item, targetId: firstAccessible } : null;
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
 
-  const primaryMenuItems = allPrimaryMenuItems.filter((item) => canAccess(item.id));
-  const secondaryItems = allSecondaryItems.filter((item) => canAccess(item.id));
+  const canAccessSettings = canAccess('settings');
 
   return (
     <>
@@ -174,7 +150,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         />
       )}
 
-      {/* RIGHT SIDEBAR: Tall, Translucent Frosted Glass, Collapsible (يدخلها او يخرجها) */}
+      {/* RIGHT SIDEBAR: Tall, Translucent Frosted Glass, Collapsible */}
       <aside
         dir={isAr ? 'rtl' : 'ltr'}
         className={`fixed md:sticky top-4 end-3 z-40 h-[calc(100vh-2rem)] shrink-0 bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl p-3 sm:p-3.5 shadow-[0_16px_40px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.12)] flex flex-col justify-between transition-all duration-300 ease-in-out ${
@@ -182,7 +158,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         } ${isOpen ? 'translate-x-0' : 'translate-x-[110%] md:translate-x-0'}`}
       >
         <div className="flex flex-col min-h-0 flex-1">
-          {/* Top Header: Official App Icon Logo + Shop Name + Collapse/Expand Toggle (Stacked when collapsed so arrow never overlaps logo) */}
+          {/* Top Header */}
           <div
             className={`flex ${
               isCollapsed
@@ -197,7 +173,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               } select-none cursor-pointer`}
               title={storeName || 'Golden Shop'}
             >
-              {/* Official App Icon Logo ONLY (Fits square frame edge-to-edge cleanly) */}
               <div className="w-11 h-11 rounded-xl bg-black border border-amber-400/50 flex items-center justify-center shrink-0 shadow-md overflow-hidden">
                 <img
                   src="/assets/aistudio/image_e43ac3cd.png"
@@ -229,7 +204,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
             </div>
 
-            {/* Desktop Collapse / Expand Toggle Button (يدخلها او يخرجها — cleanly positioned without overlapping logo) */}
             <div className={`flex items-center gap-1 shrink-0 ${isCollapsed ? 'w-full justify-center' : ''}`}>
               <button
                 type="button"
@@ -253,30 +227,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   isAr ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />
                 )}
               </button>
-
-              {!isCollapsed && canAccess('settings') && (
-                <a
-                  href="/settings"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onSelectTab('settings');
-                    onCloseMobile();
-                  }}
-                  className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-md text-amber-400 border border-amber-500/30 transition cursor-pointer shadow-sm"
-                  title={isAr ? 'الإعدادات' : 'Paramètres'}
-                >
-                  <Settings className="w-4 h-4" />
-                </a>
-              )}
             </div>
           </div>
 
-          {/* Primary Navigation Links (Scrollable with clean spacing) */}
+          {/* 6 Primary Hub Links */}
           <nav className="space-y-1.5 overflow-y-auto flex-1 pr-0.5 custom-scrollbar">
             {primaryMenuItems.map((item) => {
               const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              const fKey = TAB_FEATURE_MAP[item.id];
+              const isActive = item.matchTabs.includes(activeTab);
+              const fKey = TAB_FEATURE_MAP[item.targetId];
               const isLocked = fKey ? !isFeatureAllowed(fKey) : false;
 
               return (
@@ -290,7 +249,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       openUpgradeModal(fKey, item.label);
                       return;
                     }
-                    onSelectTab(item.id);
+                    onSelectTab(item.targetId);
                     onCloseMobile();
                   }}
                   title={isCollapsed ? item.label : undefined}
@@ -307,7 +266,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 backdrop-blur-md transition-all ${
                         isActive
                           ? 'bg-neutral-950/20 text-neutral-950 shadow-inner'
-                          : 'bg-white/6 border border-white/10 text-amber-400 group-hover:bg-amber-400/20 group-hover:border-amber-400/30'
+                          : 'bg-white/6 border border-white/10 text-amber-400'
                       }`}
                     >
                       <Icon
@@ -335,50 +294,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
             })}
           </nav>
 
-          {/* Secondary Utility Links (Customers, Suppliers, Warranty, Settings) */}
-          {secondaryItems.length > 0 && (
-            <div
-              className={`pt-2.5 mt-2 border-t border-white/10 shrink-0 ${
-                isCollapsed ? 'flex flex-col items-center gap-1.5' : 'grid grid-cols-4 gap-1'
-              }`}
-            >
-              {secondaryItems.map((sec) => {
-                const Icon = sec.icon;
-                const isActive = activeTab === sec.id;
-                return (
-                  <a
-                    key={sec.id}
-                    href={sec.path}
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onSelectTab(sec.id);
-                      onCloseMobile();
-                    }}
-                    className={`flex ${
-                      isCollapsed
-                        ? 'p-1.5 rounded-xl justify-center items-center w-full'
-                        : 'flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl text-[10px]'
-                    } font-bold transition cursor-pointer no-underline ${
-                      isActive
-                        ? 'bg-amber-400 text-neutral-950 font-black'
-                        : 'text-white/85 hover:text-white hover:bg-white/8'
+          {/* Clean Settings & Account Management Link */}
+          {canAccessSettings && (
+            <div className="pt-2.5 mt-2 border-t border-white/10 shrink-0">
+              <a
+                href="/settings"
+                aria-current={activeTab === 'settings' ? 'page' : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onSelectTab('settings');
+                  onCloseMobile();
+                }}
+                title={isCollapsed ? (isAr ? 'الإعدادات وإدارة الحساب' : 'Paramètres & Compte') : undefined}
+                className={`w-full flex items-center ${
+                  isCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2.5'
+                } text-xs rounded-xl transition-all cursor-pointer no-underline ${
+                  activeTab === 'settings'
+                    ? 'bg-amber-400 text-neutral-950 font-black shadow-[0_4px_12px_rgba(251,191,36,0.35)] border border-amber-300'
+                    : 'text-white/90 hover:text-white hover:bg-white/8 font-bold'
+                }`}
+              >
+                <div
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 backdrop-blur-md transition-all ${
+                    activeTab === 'settings'
+                      ? 'bg-neutral-950/20 text-neutral-950 shadow-inner'
+                      : 'bg-white/6 border border-white/10 text-amber-400'
+                  }`}
+                >
+                  <Settings
+                    className={`w-4 h-4 shrink-0 ${
+                      activeTab === 'settings' ? 'text-neutral-950 stroke-[2.5]' : 'text-amber-400'
                     }`}
-                    title={sec.label}
-                  >
-                    <div
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 backdrop-blur-md transition-all ${
-                        isActive
-                          ? 'bg-neutral-950/20 text-neutral-950'
-                          : 'bg-white/6 border border-white/10 text-amber-400'
-                      }`}
-                    >
-                      <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-neutral-950' : 'text-amber-400'}`} />
-                    </div>
-                    {!isCollapsed && <span className="truncate max-w-full">{sec.label}</span>}
-                  </a>
-                );
-              })}
+                  />
+                </div>
+                {!isCollapsed && (
+                  <span className="truncate">
+                    {isAr ? 'الإعدادات والحساب' : 'Paramètres & Compte'}
+                  </span>
+                )}
+              </a>
             </div>
           )}
         </div>

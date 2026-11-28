@@ -27,8 +27,13 @@ import {
   firestore,
   ensureFirebaseAuth,
 } from '../firebase';
-import { doc, getDoc, setDoc, collection, query, where, getDocs } from 'firebase/firestore';
-import { initFirebaseSync, stopRealtimeSync } from './firebaseSync';
+import { doc, getDoc, setDoc, deleteDoc, collection, query, where, getDocs } from 'firebase/firestore';
+import {
+  initFirebaseSync,
+  stopRealtimeSync,
+  pullShopDataFromFirestore,
+  LAST_SYNC_STORAGE_KEY,
+} from './firebaseSync';
 import {
   createAndSendPasswordResetOtp,
   verifyOtpAndResetUserPassword,
@@ -108,6 +113,9 @@ interface AccessAuthContextType {
     message?: string;
   } | null;
   clearSuspensionNotice: () => void;
+  isInitialPulling: boolean;
+  initialPullPct: number;
+  initialPullMessage: string;
   // Legacy / convenience helpers
   setupInitialPin: (newPin: string) => Promise<{ success: boolean; error?: string }>;
   verifyPin: (pin: string, role?: UserRole) => Promise<{ success: boolean; remainingAttempts: number; lockedOut: boolean }>;
@@ -176,8 +184,28 @@ const STORAGE_KEYS = {
   LAST_LOGGED_PHONE: 'golden_shop_last_logged_phone',
 };
 
+async function syncShopSessionDoc(shopPhone: string, role: UserRole): Promise<void> {
+  try {
+    const user = await ensureFirebaseAuth();
+    if (!user?.uid || !shopPhone) return;
+    await setDoc(
+      doc(firestore, 'shop_sessions', user.uid),
+      {
+        uid: user.uid,
+        shopPhone: normalizeShopPhoneNumber(shopPhone),
+        role: role === 'owner' ? 'owner' : 'employee',
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  } catch (e) {
+    console.warn('Notice syncing shop session doc:', e);
+  }
+}
+
 async function clearLocalDataForPhoneSwitch(): Promise<void> {
   try {
+    localStorage.removeItem(LAST_SYNC_STORAGE_KEY);
     await Promise.all([
       db.products.clear(),
       db.customers.clear(),
@@ -190,10 +218,13 @@ async function clearLocalDataForPhoneSwitch(): Promise<void> {
       db.supplierPayments.clear(),
       db.supplierPurchaseOrders.clear(),
       db.customerPayments.clear(),
+      db.creditAuditLogs.clear(),
       db.expenses.clear(),
       db.recurringExpenses.clear(),
+      db.customExpenseCategories.clear(),
       db.cashClosures.clear(),
       db.stockMovements.clear(),
+      db.activityLogs.clear(),
       db.outbox.clear(),
       db.syncConflicts.clear(),
     ]);
@@ -259,11 +290,21 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     reason?: string;
     message?: string;
   } | null>(null);
+  const [isInitialPulling, setIsInitialPulling] = useState<boolean>(false);
+  const [initialPullPct, setInitialPullPct] = useState<number>(0);
+  const [initialPullMessage, setInitialPullMessage] = useState<string>('كيتجبد البيانات من السحابة...');
   const lastActivityRef = useRef<number>(Date.now());
 
   const clearSuspensionNotice = useCallback(() => {
     setAccountSuspendedNotice(null);
   }, []);
+
+  // Ensure shop_sessions/{uid} exists whenever an unlocked session resumes online
+  useEffect(() => {
+    if (isUnlocked && activePhone) {
+      syncShopSessionDoc(activePhone, userRole).catch(() => {});
+    }
+  }, [isUnlocked, activePhone, userRole]);
 
   useEffect(() => {
     const handleSuspendedEvent = (e: any) => {
@@ -365,16 +406,23 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             currentSettings.shopId
         );
 
-        // First, inspect shops/{cleanPhone} in Firestore BEFORE modifying local data
+        // Inspect shops/{cleanPhone} AND settings/store_settings in parallel BEFORE modifying local data
         let effectiveShopPhone = cleanPhone;
         let remoteStoreName = storeName?.trim() || '';
         let remotePinCode = '';
         let shopExistsInCloud = false;
         let cloudShopData: any = null;
+        let remoteSettingsValue: any = null;
         let shopDocRef = doc(firestore, 'shops', effectiveShopPhone);
 
         try {
-          const shopSnap = await getDoc(shopDocRef);
+          const [shopSnap, directSettingsSnap] = await Promise.all([
+            getDoc(shopDocRef),
+            getDoc(doc(firestore, 'shops', effectiveShopPhone, 'settings', 'store_settings')).catch(
+              () => null
+            ),
+          ]);
+
           if (shopSnap.exists()) {
             shopExistsInCloud = true;
             cloudShopData = shopSnap.data();
@@ -384,13 +432,21 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             if (cloudShopData?.pinCode) {
               remotePinCode = String(cloudShopData.pinCode).trim();
             }
+            if (directSettingsSnap && directSettingsSnap.exists()) {
+              remoteSettingsValue = directSettingsSnap.data()?.value || null;
+            }
           } else if (mode === 'login') {
             // Multi-user lookup: check if cleanPhone is a registered Employee / Co-Admin WhatsApp number
             const resolvedMember = await findUserAccountByWhatsAppPhone(cleanPhone);
             if (resolvedMember && resolvedMember.shopPhone) {
               effectiveShopPhone = resolvedMember.shopPhone;
               shopDocRef = doc(firestore, 'shops', effectiveShopPhone);
-              const parentSnap = await getDoc(shopDocRef);
+              const [parentSnap, memberSettingsSnap] = await Promise.all([
+                getDoc(shopDocRef),
+                getDoc(doc(firestore, 'shops', effectiveShopPhone, 'settings', 'store_settings')).catch(
+                  () => null
+                ),
+              ]);
               if (parentSnap.exists()) {
                 shopExistsInCloud = true;
                 cloudShopData = parentSnap.data();
@@ -399,6 +455,9 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                 }
                 if (cloudShopData?.pinCode) {
                   remotePinCode = String(cloudShopData.pinCode).trim();
+                }
+                if (memberSettingsSnap && memberSettingsSnap.exists()) {
+                  remoteSettingsValue = memberSettingsSnap.data()?.value || null;
                 }
               }
             }
@@ -424,25 +483,17 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           }
         }
 
-        // Also check settings/store_settings subcollection in Firestore
+        // Resolve members & PIN from already-fetched store_settings
         let remoteMembers = Array.isArray(currentSettings.shopMembers)
           ? currentSettings.shopMembers
           : [];
-        if (shopExistsInCloud) {
-          try {
-            const settingsSnap = await getDoc(
-              doc(firestore, 'shops', effectiveShopPhone, 'settings', 'store_settings')
-            );
-            if (settingsSnap.exists()) {
-              const sVal = settingsSnap.data()?.value;
-              if (sVal?.pinCode && !remotePinCode) {
-                remotePinCode = String(sVal.pinCode).trim();
-              }
-              if (Array.isArray(sVal?.shopMembers)) {
-                remoteMembers = sVal.shopMembers;
-              }
-            }
-          } catch {}
+        if (remoteSettingsValue) {
+          if (remoteSettingsValue?.pinCode && !remotePinCode) {
+            remotePinCode = String(remoteSettingsValue.pinCode).trim();
+          }
+          if (Array.isArray(remoteSettingsValue?.shopMembers)) {
+            remoteMembers = remoteSettingsValue.shopMembers;
+          }
         }
 
         // Verify PIN when account already has a configured PIN
@@ -522,8 +573,14 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           }
         }
 
-        // Now that PIN is verified, if switching from a different phone number, clear old local tables
-        if (prevShopPhone && prevShopPhone !== effectiveShopPhone) {
+        // Now that PIN is verified, check whether this is a new device or phone switch needing initial pull
+        const isSwitchingPhone = Boolean(prevShopPhone && prevShopPhone !== effectiveShopPhone);
+        const hasPreviousPull = Boolean(localStorage.getItem(LAST_SYNC_STORAGE_KEY));
+        const needsInitialPull =
+          (!prevShopPhone || isSwitchingPhone || !hasPreviousPull) &&
+          (typeof navigator === 'undefined' || navigator.onLine);
+
+        if (isSwitchingPhone) {
           stopRealtimeSync();
           await clearLocalDataForPhoneSwitch();
         }
@@ -534,84 +591,111 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           localStorage.removeItem('golden_shop_worker_session');
         }
 
-        // 1. Set active phone in local storage
+        // 1. Set active phone in local storage + write Firebase shop session doc for security rules
         setActiveShopPhoneNumber(effectiveShopPhone);
         setCurrentShopId(effectiveShopPhone);
         setActivePhoneState(effectiveShopPhone);
+        await syncShopSessionDoc(effectiveShopPhone, matchedRole);
 
-        // 2. Hash owner PIN with PBKDF2 before saving to Firestore (never plain text)
-        const hashedOwnerPin = await hashPinPBKDF2(cleanPin);
+        // 2. Hash owner PIN only when needed (new registration or upgrading legacy plaintext PIN)
+        const existingHashedPin =
+          cloudShopData?.pinCodeHash && String(cloudShopData.pinCodeHash).startsWith('pbkdf2:')
+            ? String(cloudShopData.pinCodeHash)
+            : remotePinCode.startsWith('pbkdf2:')
+            ? remotePinCode
+            : '';
+
+        const hashedOwnerPin = existingHashedPin || (await hashPinPBKDF2(cleanPin));
         const initialTrialDays = 30;
         const defaultExpiryDate = new Date(Date.now() + initialTrialDays * 24 * 60 * 60 * 1000).toISOString();
 
-        try {
-          await setDoc(
-            shopDocRef,
-            {
-              phone: effectiveShopPhone,
-              phoneNumber: effectiveShopPhone,
-              storeName: remoteStoreName || currentSettings.storeName || 'المحل الذهبي',
-              pinCode: hashedOwnerPin,
-              pinCodeHash: hashedOwnerPin,
-              status: cloudShopData?.status || 'active',
-              subscriptionStatus: cloudShopData?.subscriptionStatus || 'trial',
-              subscriptionPlan: cloudShopData?.subscriptionPlan || 'trial_30d',
-              subscriptionExpiresAt: cloudShopData?.subscriptionExpiresAt || defaultExpiryDate,
-              subscriptionDays: cloudShopData?.subscriptionDays || initialTrialDays,
-              updated_at: new Date().toISOString(),
-              ...(shopExistsInCloud ? {} : { created_at: new Date().toISOString() }),
-              ...(cleanEmail
-                ? {
-                    email: cleanEmail,
-                    adminEmail: cleanEmail,
-                    emailVerified: true,
-                  }
-                : {}),
-            },
-            { merge: true }
-          );
-        } catch (e) {
-          console.warn('Firestore shop save notice:', e);
+        const shopPayload = {
+          phone: effectiveShopPhone,
+          phoneNumber: effectiveShopPhone,
+          storeName:
+            remoteStoreName ||
+            remoteSettingsValue?.storeName ||
+            currentSettings.storeName ||
+            'المحل الذهبي',
+          pinCode: hashedOwnerPin,
+          pinCodeHash: hashedOwnerPin,
+          status: cloudShopData?.status || 'active',
+          subscriptionStatus: cloudShopData?.subscriptionStatus || 'trial',
+          subscriptionPlan: cloudShopData?.subscriptionPlan || 'trial_30d',
+          subscriptionExpiresAt: cloudShopData?.subscriptionExpiresAt || defaultExpiryDate,
+          subscriptionDays: cloudShopData?.subscriptionDays || initialTrialDays,
+          updated_at: new Date().toISOString(),
+          ...(shopExistsInCloud ? {} : { created_at: new Date().toISOString() }),
+          ...(cleanEmail
+            ? {
+                email: cleanEmail,
+                adminEmail: cleanEmail,
+                emailVerified: true,
+              }
+            : {}),
+        };
+
+        if (mode === 'register') {
+          try {
+            await setDoc(shopDocRef, shopPayload, { merge: true });
+          } catch (e) {
+            console.warn('Firestore shop save notice:', e);
+          }
+        } else {
+          // On normal login, persist metadata updates in background without blocking mobile unlock
+          setDoc(shopDocRef, shopPayload, { merge: true }).catch((e) => {
+            console.warn('Firestore shop background save notice:', e);
+          });
         }
 
-        // 3. Pull existing cloud records for shops/{effectiveShopPhone} BEFORE unlocking
-        try {
-          const { pullShopDataFromFirestore } = await import('./firebaseSync');
-          await pullShopDataFromFirestore(effectiveShopPhone);
-        } catch (e) {
-          console.warn('Initial pull notice:', e);
-        }
+        // 3. Apply already-fetched remote settings immediately (no blocking 17-collection pull!)
+        const cloudEndsAt =
+          typeof cloudShopData?.subscriptionExpiresAt === 'string' &&
+          cloudShopData.subscriptionExpiresAt.length >= 10
+            ? cloudShopData.subscriptionExpiresAt.slice(0, 10)
+            : undefined;
 
-        // 4. Update local store settings with the resolved store name, phone number & PIN
-        const latestSettings = await getStoreSettings();
+        const baseSettings = remoteSettingsValue
+          ? { ...currentSettings, ...remoteSettingsValue }
+          : currentSettings;
+
         const finalStoreName =
           remoteStoreName ||
-          (shopExistsInCloud ? latestSettings.storeName : '') ||
+          remoteSettingsValue?.storeName ||
+          (shopExistsInCloud ? baseSettings.storeName : '') ||
           currentSettings.storeName ||
           'المحل الذهبي';
 
-        await saveStoreSettings({
-          ...latestSettings,
+        const mergedSettings = {
+          ...baseSettings,
           shopId: effectiveShopPhone,
           phone: effectiveShopPhone,
-          adminPhone: latestSettings.adminPhone || effectiveShopPhone,
-          adminEmail: cleanEmail || latestSettings.adminEmail,
-          emailVerified: cleanEmail ? Boolean(emailVerified) : latestSettings.emailVerified,
+          adminPhone: baseSettings.adminPhone || effectiveShopPhone,
+          adminEmail: cleanEmail || baseSettings.adminEmail,
+          emailVerified: cleanEmail ? Boolean(emailVerified) : baseSettings.emailVerified,
           pinCode: cleanPin,
           pinCodeHash: hashedOwnerPin,
           storeName: finalStoreName,
-        });
+          ...(cloudEndsAt
+            ? {
+                subscriptionEndsAt: cloudEndsAt,
+                subscriptionStatus: cloudShopData?.subscriptionStatus || baseSettings.subscriptionStatus,
+              }
+            : {}),
+        };
 
-        // Index shop members by phone in Firestore for multi-user login & OTP recovery
-        if (Array.isArray(latestSettings.shopMembers) && latestSettings.shopMembers.length > 0) {
+        await saveStoreSettings(mergedSettings);
+
+        // Index shop members by phone in Firestore in background
+        if (Array.isArray(mergedSettings.shopMembers) && mergedSettings.shopMembers.length > 0) {
           syncShopMembersPhoneIndex(
             effectiveShopPhone,
             finalStoreName,
-            latestSettings.shopMembers
+            mergedSettings.shopMembers
           ).catch(() => {});
         }
 
-        // 5. Mark session unlocked and update timestamp
+        // 4. Bind session credentials & role BEFORE pulling so OWNER_ONLY_TABLES rules are respected
         const now = Date.now();
         localStorage.setItem(STORAGE_KEYS.VERIFIED_AT, String(now));
         localStorage.setItem(STORAGE_KEYS.SESSION_UNLOCKED, 'true');
@@ -621,19 +705,40 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setSessionPinSecret(effectiveShopPhone);
         setUserRole(
           matchedRole,
-          matchedRole === 'owner' ? latestSettings.adminName || 'المدير' : matchedUserName,
+          matchedRole === 'owner' ? mergedSettings.adminName || 'المدير' : matchedUserName,
           matchedUserId
         );
-        setIsUnlocked(true);
         setFailedAttempts(0);
         setLockoutSecondsLeft(0);
         lastActivityRef.current = now;
 
-        // 6. Start Firebase real-time listeners & background sync for shops/{effectiveShopPhone}
-        initFirebaseSync();
+        // 5. On new device / phone switch, run full initial pull BEFORE showing Dashboard
+        if (needsInitialPull && (mode === 'login' || shopExistsInCloud)) {
+          setIsInitialPulling(true);
+          setInitialPullPct(5);
+          setInitialPullMessage('كيتجبد البيانات من السحابة...');
+          try {
+            await pullShopDataFromFirestore(
+              effectiveShopPhone,
+              (pct, msg) => {
+                setInitialPullPct(pct);
+                if (msg) setInitialPullMessage(msg);
+              },
+              true
+            );
+          } finally {
+            setIsInitialPulling(false);
+          }
+          setIsUnlocked(true);
+          initFirebaseSync(true);
+        } else {
+          setIsUnlocked(true);
+          initFirebaseSync(false);
+        }
 
         return { success: true };
       } catch (err: any) {
+        setIsInitialPulling(false);
         return { success: false, error: err?.message || 'فشل تسجيل الدخول برقم الهاتف.' };
       }
     },
@@ -668,18 +773,27 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         }
 
         const effectiveShopPhone = found.shopPhone;
+        const prevShopPhone = normalizeShopPhoneNumber(
+          localStorage.getItem(STORAGE_KEYS.LAST_LOGGED_PHONE) || getActiveShopPhoneNumber()
+        );
+        const isSwitchingPhone = Boolean(prevShopPhone && prevShopPhone !== effectiveShopPhone);
+        const hasPreviousPull = Boolean(localStorage.getItem(LAST_SYNC_STORAGE_KEY));
+        const needsInitialPull =
+          (!prevShopPhone || isSwitchingPhone || !hasPreviousPull) &&
+          (typeof navigator === 'undefined' || navigator.onLine);
+
+        if (isSwitchingPhone) {
+          stopRealtimeSync();
+          await clearLocalDataForPhoneSwitch();
+        }
+        localStorage.setItem(STORAGE_KEYS.LAST_LOGGED_PHONE, effectiveShopPhone);
 
         // Bind session to the Admin's shop phone so all data belongs to the Admin's shop
         localStorage.setItem('golden_shop_worker_session', 'true');
         setActiveShopPhoneNumber(effectiveShopPhone);
         setCurrentShopId(effectiveShopPhone);
         setActivePhoneState(effectiveShopPhone);
-
-        // Pull shop data from Firestore so worker sees current shop inventory & orders
-        try {
-          const { pullShopDataFromFirestore } = await import('./firebaseSync');
-          await pullShopDataFromFirestore(effectiveShopPhone);
-        } catch {}
+        await syncShopSessionDoc(effectiveShopPhone, found.role || 'employee');
 
         const latestSettings = await getStoreSettings();
         const finalStoreName = found.storeName || latestSettings.storeName || 'المحل الذهبي';
@@ -692,12 +806,32 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
         setSessionPinSecret(effectiveShopPhone);
         setUserRole(found.role || 'employee', found.fullName || 'العامل', found.memberId);
-        setIsUnlocked(true);
         setFailedAttempts(0);
         setLockoutSecondsLeft(0);
         lastActivityRef.current = now;
 
-        initFirebaseSync();
+        if (needsInitialPull) {
+          setIsInitialPulling(true);
+          setInitialPullPct(5);
+          setInitialPullMessage('كيتجبد البيانات من السحابة...');
+          try {
+            await pullShopDataFromFirestore(
+              effectiveShopPhone,
+              (pct, msg) => {
+                setInitialPullPct(pct);
+                if (msg) setInitialPullMessage(msg);
+              },
+              true
+            );
+          } finally {
+            setIsInitialPulling(false);
+          }
+          setIsUnlocked(true);
+          initFirebaseSync(true);
+        } else {
+          setIsUnlocked(true);
+          initFirebaseSync(false);
+        }
 
         return {
           success: true,
@@ -705,6 +839,7 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           storeName: finalStoreName,
         };
       } catch (err: any) {
+        setIsInitialPulling(false);
         return {
           success: false,
           error: err?.message || 'فشل تسجيل دخول العامل. تحقق من الاتصال بالإنترنت.',
@@ -717,8 +852,16 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   // Logout: Clear phone account and lock
   const logout = useCallback(() => {
     stopRealtimeSync();
+    ensureFirebaseAuth()
+      .then((user) => {
+        if (user?.uid) {
+          return deleteDoc(doc(firestore, 'shop_sessions', user.uid)).catch(() => {});
+        }
+      })
+      .catch(() => {});
     clearActiveShopPhoneNumber();
     localStorage.removeItem('golden_shop_worker_session');
+    localStorage.removeItem(LAST_SYNC_STORAGE_KEY);
     setActivePhoneState('');
     setIsUnlocked(false);
     try {
@@ -954,6 +1097,9 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setAutoLockMinutesState,
         accountSuspendedNotice,
         clearSuspensionNotice,
+        isInitialPulling,
+        initialPullPct,
+        initialPullMessage,
         setupInitialPin,
         verifyPin,
         loginWithCredentials,

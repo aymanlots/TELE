@@ -18,6 +18,7 @@ import {
   Truck,
   Minus,
   Lock,
+  QrCode,
 } from 'lucide-react';
 import {
   db,
@@ -35,6 +36,11 @@ import { Modal } from '../components/Modal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { AdminApprovalModal } from '../components/AdminApprovalModal';
 import { GlassKpiCard, GoldWrench3D } from '../components/GoldenGlassUI';
+import {
+  StickerPrintModal,
+  StickerItemSelection,
+  StickerSourceTab,
+} from '../components/StickerPrintModal';
 
 const COMMON_PART_NAMES = [
   'Écran OLED',
@@ -97,6 +103,13 @@ export const SparePartsPage: React.FC<SparePartsPageProps> = ({
 
   // Delete Confirm
   const [deletingPart, setDeletingPart] = useState<SparePart | null>(null);
+
+  // QR & Barcode Sticker Modal
+  const [stickerModalState, setStickerModalState] = useState<{
+    isOpen: boolean;
+    customItems?: StickerItemSelection[];
+    sourceTab?: StickerSourceTab;
+  }>({ isOpen: false });
 
   // Admin Approval Gate for Worker (Edit / Delete Spare Part)
   const [approvalConfig, setApprovalConfig] = useState<{
@@ -424,6 +437,20 @@ export const SparePartsPage: React.FC<SparePartsPageProps> = ({
           </button>
 
           <button
+            type="button"
+            onClick={() =>
+              setStickerModalState({
+                isOpen: true,
+                sourceTab: 'spare_parts',
+              })
+            }
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 text-[#FFD700] border border-yellow-500/35 font-bold text-xs transition shrink-0"
+          >
+            <QrCode className="w-4 h-4" />
+            <span>{language === 'ar' ? 'ملصقات QR' : 'Étiquettes QR'}</span>
+          </button>
+
+          <button
             onClick={handleOpenAdd}
             className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 hover:from-yellow-400 hover:to-amber-200 text-black font-black text-xs transition shadow-[0_4px_15px_rgba(255,215,0,0.3)] active:scale-95 shrink-0"
           >
@@ -540,6 +567,30 @@ export const SparePartsPage: React.FC<SparePartsPageProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStickerModalState({
+                            isOpen: true,
+                            sourceTab: 'spare_parts',
+                            customItems: [
+                              {
+                                id: `part_${part.id}`,
+                                productId: -(part.id || 1),
+                                productName: `${part.name} (${part.compatibleBrand} ${part.compatibleModel})`,
+                                subtitle: part.quality.toUpperCase(),
+                                price: part.sellingPrice,
+                                code: `PART-${part.id || 1}`,
+                                copies: 1,
+                              },
+                            ],
+                          })
+                        }
+                        className="p-2 rounded-xl bg-amber-400/15 border border-yellow-500/35 text-[#FFD700] transition"
+                        title={language === 'ar' ? 'طبع ملصق QR للقطعة' : 'Étiquette QR pièce'}
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         onClick={() => handleOpenEdit(part)}
                         className="p-2 rounded-xl bg-yellow-500/15 border border-yellow-500/30 text-[#FFD700] transition flex items-center gap-1"
@@ -675,6 +726,30 @@ export const SparePartsPage: React.FC<SparePartsPageProps> = ({
                         </td>
                         <td className="py-3.5 px-4 text-center whitespace-nowrap">
                           <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setStickerModalState({
+                                  isOpen: true,
+                                  sourceTab: 'spare_parts',
+                                  customItems: [
+                                    {
+                                      id: `part_${part.id}`,
+                                      productId: -(part.id || 1),
+                                      productName: `${part.name} (${part.compatibleBrand} ${part.compatibleModel})`,
+                                      subtitle: part.quality.toUpperCase(),
+                                      price: part.sellingPrice,
+                                      code: `PART-${part.id || 1}`,
+                                      copies: 1,
+                                    },
+                                  ],
+                                })
+                              }
+                              className="p-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-yellow-500/35 text-[#FFD700] transition"
+                              title={language === 'ar' ? 'طبع ملصق QR للقطعة' : 'Étiquette QR pièce'}
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                            </button>
                             <button
                               onClick={() => handleOpenEdit(part)}
                               className="p-1.5 rounded-lg bg-yellow-500/15 hover:bg-yellow-500/25 border border-yellow-500/30 text-[#FFD700] transition flex items-center gap-0.5"
@@ -954,6 +1029,15 @@ export const SparePartsPage: React.FC<SparePartsPageProps> = ({
         details={approvalConfig.details}
         payload={approvalConfig.payload}
         onApproved={approvalConfig.onApproved}
+      />
+
+      {/* QR & Barcode Sticker Modal for Spare Parts & Custom QR */}
+      <StickerPrintModal
+        isOpen={stickerModalState.isOpen}
+        onClose={() => setStickerModalState({ isOpen: false })}
+        products={[]}
+        initialCustomItems={stickerModalState.customItems}
+        initialSourceTab={stickerModalState.sourceTab || 'spare_parts'}
       />
     </div>
   );

@@ -44,7 +44,71 @@ export const RepairTrackerPublicView: React.FC<RepairTrackerPublicViewProps> = (
       const targetNo = repairNoParam || decoded?.r || rawTrackParam;
       const settings = await getStoreSettings();
 
-      // 1. Check local IndexedDB (if opened on shop device or synced browser)
+      // 1. Check Firebase Firestore cloud FIRST when online & shop phone is known (most up-to-date across devices)
+      if (targetNo && typeof navigator !== 'undefined' && navigator.onLine) {
+        try {
+          const { firestore, ensureFirebaseAuth } = await import('../firebase');
+          await ensureFirebaseAuth();
+          const { doc, getDoc, collection, collectionGroup, query, where, getDocs, limit } =
+            await import('firebase/firestore');
+
+          let cloudRow: any = null;
+          if (decoded?.sh && decoded?.ru) {
+            const directSnap = await getDoc(doc(firestore, 'shops', decoded.sh, 'repairs', decoded.ru));
+            if (directSnap.exists()) cloudRow = directSnap.data();
+          }
+          if (!cloudRow && decoded?.sh) {
+            const qShop = query(
+              collection(firestore, 'shops', decoded.sh, 'repairs'),
+              where('repairNumber', '==', targetNo),
+              limit(1)
+            );
+            const snapShop = await getDocs(qShop);
+            if (!snapShop.empty) cloudRow = snapShop.docs[0].data();
+          }
+          if (!cloudRow) {
+            const qGroup = query(
+              collectionGroup(firestore, 'repairs'),
+              where('repairNumber', '==', targetNo),
+              limit(1)
+            );
+            const snapGroup = await getDocs(qGroup);
+            if (!snapGroup.empty) cloudRow = snapGroup.docs[0].data();
+          }
+
+          if (cloudRow && !cloudRow.deleted_at) {
+            setData({
+              r: cloudRow.repairNumber || targetNo,
+              ru: cloudRow.uuid || decoded?.ru,
+              sh: decoded?.sh,
+              c: cloudRow.customerName || decoded?.c || 'زبون المحل',
+              p: cloudRow.customerPhone || decoded?.p,
+              d: `${cloudRow.brand || ''} ${cloudRow.model || ''}`.trim() || decoded?.d || '',
+              i: cloudRow.issue || decoded?.i || '',
+              s: (cloudRow.status as RepairStatus) || decoded?.s || 'pending',
+              t: Number(cloudRow.agreedPrice ?? decoded?.t ?? 0),
+              a: Number(cloudRow.depositAmount ?? decoded?.a ?? 0),
+              m:
+                cloudRow.status === 'delivered'
+                  ? 0
+                  : Number(cloudRow.remainingAmount ?? decoded?.m ?? 0),
+              dt: cloudRow.intakeDate || decoded?.dt || '',
+              ed: cloudRow.expectedDeliveryDate || decoded?.ed,
+              sn: decoded?.sn || settings.storeName || 'Golden Phone Shop',
+              sp: decoded?.sp || settings.phone || '',
+            });
+            setLastSyncedAt(
+              new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+            );
+            setIsRefreshing(false);
+            return;
+          }
+        } catch (err) {
+          console.warn('Firestore repair lookup notice:', err);
+        }
+      }
+
+      // 2. Check local IndexedDB (if opened on shop device or offline)
       if (targetNo) {
         const localMatch = await db.repairs
           .where('repairNumber')
@@ -53,6 +117,8 @@ export const RepairTrackerPublicView: React.FC<RepairTrackerPublicViewProps> = (
         if (localMatch && !localMatch.deleted_at) {
           setData({
             r: localMatch.repairNumber,
+            ru: localMatch.uuid,
+            sh: localMatch.shop_id || decoded?.sh,
             c: localMatch.customerName,
             p: localMatch.customerPhone,
             d: `${localMatch.brand} ${localMatch.model}`.trim(),
@@ -74,50 +140,6 @@ export const RepairTrackerPublicView: React.FC<RepairTrackerPublicViewProps> = (
         }
       }
 
-      // 2. Check Firebase Firestore cloud if online
-      if (targetNo && typeof navigator !== 'undefined' && navigator.onLine) {
-        try {
-          const { firestore } = await import('../firebase');
-          const { collectionGroup, query, where, getDocs, limit } = await import('firebase/firestore');
-          const q = query(
-            collectionGroup(firestore, 'repairs'),
-            where('repairNumber', '==', targetNo),
-            limit(1)
-          );
-          const snap = await getDocs(q);
-          if (!snap.empty) {
-            const cloudRow = snap.docs[0].data();
-            if (cloudRow && !cloudRow.deleted_at) {
-              setData({
-                r: cloudRow.repairNumber || targetNo,
-                c: cloudRow.customerName || decoded?.c || 'زبون المحل',
-                p: cloudRow.customerPhone || decoded?.p,
-                d: `${cloudRow.brand || ''} ${cloudRow.model || ''}`.trim() || decoded?.d || '',
-                i: cloudRow.issue || decoded?.i || '',
-                s: (cloudRow.status as RepairStatus) || decoded?.s || 'pending',
-                t: Number(cloudRow.agreedPrice ?? decoded?.t ?? 0),
-                a: Number(cloudRow.depositAmount ?? decoded?.a ?? 0),
-                m:
-                  cloudRow.status === 'delivered'
-                    ? 0
-                    : Number(cloudRow.remainingAmount ?? decoded?.m ?? 0),
-                dt: cloudRow.intakeDate || decoded?.dt || '',
-                ed: cloudRow.expectedDeliveryDate || decoded?.ed,
-                sn: decoded?.sn || settings.storeName || 'Golden Phone Shop',
-                sp: decoded?.sp || settings.phone || '',
-              });
-              setLastSyncedAt(
-                new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-              );
-              setIsRefreshing(false);
-              return;
-            }
-          }
-        } catch (err) {
-          console.warn('Firestore repair lookup notice:', err);
-        }
-      }
-
       // 3. Fallback to QR encoded payload
       if (decoded) {
         setData({
@@ -136,6 +158,51 @@ export const RepairTrackerPublicView: React.FC<RepairTrackerPublicViewProps> = (
 
   useEffect(() => {
     loadLatestStatus();
+
+    const decoded = decodeRepairTrackingPayload(rawTrackParam);
+    if (!decoded?.sh || !decoded?.ru || typeof navigator === 'undefined' || !navigator.onLine) {
+      return;
+    }
+
+    let unsub: (() => void) | undefined;
+    (async () => {
+      try {
+        const { firestore } = await import('../firebase');
+        const { doc, onSnapshot } = await import('firebase/firestore');
+        unsub = onSnapshot(doc(firestore, 'shops', decoded.sh!, 'repairs', decoded.ru!), (snap) => {
+          if (!snap.exists()) return;
+          const cloudRow = snap.data();
+          if (!cloudRow || cloudRow.deleted_at) return;
+          setData((prev) => ({
+            r: cloudRow.repairNumber || prev?.r || decoded.r,
+            ru: cloudRow.uuid || decoded.ru,
+            sh: decoded.sh,
+            c: cloudRow.customerName || prev?.c || decoded.c,
+            p: cloudRow.customerPhone || prev?.p || decoded.p,
+            d: `${cloudRow.brand || ''} ${cloudRow.model || ''}`.trim() || prev?.d || decoded.d,
+            i: cloudRow.issue || prev?.i || decoded.i,
+            s: (cloudRow.status as RepairStatus) || prev?.s || decoded.s,
+            t: Number(cloudRow.agreedPrice ?? prev?.t ?? decoded.t ?? 0),
+            a: Number(cloudRow.depositAmount ?? prev?.a ?? decoded.a ?? 0),
+            m:
+              cloudRow.status === 'delivered'
+                ? 0
+                : Number(cloudRow.remainingAmount ?? prev?.m ?? decoded.m ?? 0),
+            dt: cloudRow.intakeDate || prev?.dt || decoded.dt,
+            ed: cloudRow.expectedDeliveryDate || prev?.ed || decoded.ed,
+            sn: prev?.sn || decoded.sn || 'Golden Phone Shop',
+            sp: prev?.sp || decoded.sp || '',
+          }));
+          setLastSyncedAt(
+            new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+          );
+        });
+      } catch {}
+    })();
+
+    return () => {
+      if (unsub) unsub();
+    };
   }, [rawTrackParam, repairNoParam]);
 
   const getStatusDisplay = (status: RepairStatus) => {

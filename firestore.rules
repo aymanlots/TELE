@@ -2,59 +2,147 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
+    // --- Authentication & Shop Binding Helpers ---
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasShopSession() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/shop_sessions/$(request.auth.uid));
+    }
+
+    function shopSessionData() {
+      return get(/databases/$(database)/documents/shop_sessions/$(request.auth.uid)).data;
+    }
+
+    // Verify authenticated user belongs to this exact shop account (06xxxxxxxx)
+    function matchesShopPhone(phoneNumber) {
+      return isAuthenticated() && (
+        (hasShopSession() && shopSessionData().shopPhone == phoneNumber)
+        || (
+          request.auth.token.phone_number != null &&
+          (
+            request.auth.token.phone_number == phoneNumber ||
+            (
+              phoneNumber.size() >= 9 &&
+              request.auth.token.phone_number == ('+212' + phoneNumber[1:phoneNumber.size()])
+            )
+          )
+        )
+      );
+    }
+
+    // Verify authenticated user is the Owner of this shop
+    function isShopOwner(phoneNumber) {
+      return matchesShopPhone(phoneNumber)
+        && hasShopSession()
+        && shopSessionData().role == 'owner';
+    }
+
+    // OWNER_ONLY_TABLES: financial & supplier data restricted exclusively to Owner role
+    function isOwnerOnlyCollection(colName) {
+      return colName in [
+        'expenses',
+        'recurring_expenses',
+        'customExpenseCategories',
+        'suppliers',
+        'supplier_payments',
+        'supplier_purchase_orders'
+      ];
+    }
+
+    // Enforce AES-GCM encryption on repair lockCode (never expose or persist plaintext PIN/pattern)
+    function hasValidEncryptedLockCode(data) {
+      return !('lockCode' in data)
+        || data.lockCode == null
+        || data.lockCode == ''
+        || (data.lockCode is string && data.lockCode.matches('^ENC_AESGCM:.*'));
+    }
+
     function isValidShopData() {
       return request.resource.data.storeName is string
         && request.resource.data.storeName.size() > 0;
     }
 
-    // Root shops collection: Document ID = Moroccan phone number (e.g. shops/0661234567)
-    match /shops/{phoneNumber} {
-      // Allow reading shop metadata to verify existence and check status/branding
-      allow read: if true;
+    // Per-UID active shop session binding written on login/unlock & deleted on logout
+    match /shop_sessions/{uid} {
+      allow read, delete: if isAuthenticated() && request.auth.uid == uid;
+      allow create, update: if isAuthenticated()
+        && request.auth.uid == uid
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.shopPhone is string
+        && request.resource.data.shopPhone.size() >= 9
+        && request.resource.data.role in ['owner', 'employee'];
+    }
 
-      // Allow creating or updating shop documents with valid storeName
-      allow create, update: if isValidShopData();
+    // Root shops collection: Document ID = normalized shop phone (e.g. shops/0661234567)
+    match /shops/{phoneNumber} {
+      // Authenticated metadata lookup for login/registration & licensing checks
+      allow read: if isAuthenticated();
+
+      // Allow creating or updating shop metadata with valid storeName
+      allow create, update: if isAuthenticated() && isValidShopData();
 
       // STRICT PROTECTION: Never allow client-side deletion of shop accounts
       allow delete: if false;
 
-      // Sub-collections for products, sales, customers, repairs, settings, outbox, etc.
+      // Shop sync subcollections: shops/{phoneNumber}/{subcollection}/{docId}
       match /{subcollection}/{docId} {
-        allow read, write: if true;
+        // OWNER_ONLY_TABLES: strictly Owner only
+        allow read, create, update: if isOwnerOnlyCollection(subcollection)
+          && isShopOwner(phoneNumber);
+
+        // Shared shop subcollections: authenticated + matching shop phone
+        allow read: if !isOwnerOnlyCollection(subcollection)
+          && matchesShopPhone(phoneNumber);
+
+        allow create, update: if !isOwnerOnlyCollection(subcollection)
+          && matchesShopPhone(phoneNumber)
+          && (
+            subcollection != 'settings'
+            || (isShopOwner(phoneNumber) && docId in ['store_settings', 'pos_bundles'])
+          )
+          && (
+            subcollection != 'repairs'
+            || hasValidEncryptedLockCode(request.resource.data)
+          );
+
+        // Normal deletes use soft-delete updates (deleted_at); hard delete reserved for Owner wipe ("Start from 0")
+        allow delete: if isShopOwner(phoneNumber);
       }
     }
 
     // Email verification OTP records (OTPs are PBKDF2 cryptographically hashed)
     match /email_verification_otps/{emailDocId} {
-      allow read: if true;
-      allow create, update: if request.resource.data.expiresAt is number;
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated() && request.resource.data.expiresAt is number;
       allow delete: if false;
     }
 
     // Password reset OTP records (OTPs are PBKDF2 cryptographically hashed)
     match /password_reset_otps/{phone} {
-      allow read: if true;
-      allow create, update: if request.resource.data.expiresAt is number;
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated() && request.resource.data.expiresAt is number;
       allow delete: if false;
     }
 
     // Multi-user phone and worker lookup indexes
     match /user_phone_index/{phone} {
-      allow read: if true;
-      allow create, update: if true;
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated();
       allow delete: if false;
     }
 
     match /worker_code_index/{code} {
-      allow read: if true;
-      allow create, update: if true;
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated();
       allow delete: if false;
     }
 
-    // Global platform configuration (Read-only for clients, managed by platform admin)
+    // Global platform configuration (Read-only for authenticated clients)
     match /platform_config/{configKey} {
-      allow read: if true;
+      allow read: if isAuthenticated();
       allow write: if false;
     }
 
