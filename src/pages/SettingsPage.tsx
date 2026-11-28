@@ -66,8 +66,8 @@ import {
 import {
   syncShopMembersPhoneIndex,
 } from '../lib/whatsappCloudApi';
-import { doc, setDoc } from 'firebase/firestore';
-import { firestore, normalizeShopPhoneNumber } from '../firebase';
+import { doc } from 'firebase/firestore';
+import { firestore, normalizeShopPhoneNumber, safeSetDoc } from '../firebase';
 import { todayMA, nowMA } from '../lib/dateUtils';
 
 interface SettingsPageProps {
@@ -235,7 +235,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
       const targetShopPhone = normalizeShopPhoneNumber(activePhone || shopId || phone);
       if (targetShopPhone) {
         try {
-          await setDoc(
+          await safeSetDoc(
             doc(firestore, 'shops', targetShopPhone),
             {
               storeName: storeName.trim() || 'المحل الذهبي',
@@ -1125,7 +1125,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
                   const targetShopPhone = normalizeShopPhoneNumber(activePhone || shopId || phone);
                   if (targetShopPhone) {
                     try {
-                      await setDoc(
+                      await safeSetDoc(
                         doc(firestore, 'shops', targetShopPhone),
                         { shopMembers: updatedMembers, updated_at: new Date().toISOString() },
                         { merge: true }
@@ -1252,7 +1252,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
                             const targetShopPhone = normalizeShopPhoneNumber(activePhone || shopId || phone);
                             if (targetShopPhone) {
                               try {
-                                await setDoc(
+                                await safeSetDoc(
                                   doc(firestore, 'shops', targetShopPhone),
                                   { shopMembers: next, updated_at: new Date().toISOString() },
                                   { merge: true }
@@ -1285,7 +1285,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
                             const targetShopPhone = normalizeShopPhoneNumber(activePhone || shopId || phone);
                             if (targetShopPhone) {
                               try {
-                                await setDoc(
+                                await safeSetDoc(
                                   doc(firestore, 'shops', targetShopPhone),
                                   { shopMembers: next, updated_at: new Date().toISOString() },
                                   { merge: true }

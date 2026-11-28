@@ -7,6 +7,10 @@ import {
   Firestore,
   doc,
   collection,
+  setDoc,
+  updateDoc,
+  addDoc,
+  SetOptions,
   DocumentReference,
   CollectionReference,
 } from 'firebase/firestore';
@@ -366,6 +370,193 @@ export async function ensureFirebaseAuth(): Promise<User | null> {
     });
   }
   return authInitPromise;
+}
+
+/**
+ * Recursively finds all field paths whose value is `undefined` (for diagnostics & guard logging)
+ */
+export function findUndefinedPaths(data: unknown, currentPath: string = ''): string[] {
+  const paths: string[] = [];
+  if (data === undefined) {
+    paths.push(currentPath || '<root>');
+    return paths;
+  }
+  if (data === null || typeof data !== 'object') {
+    return paths;
+  }
+  if (Array.isArray(data)) {
+    data.forEach((item, idx) => {
+      const nextPath = `${currentPath}[${idx}]`;
+      if (item === undefined) {
+        paths.push(nextPath);
+      } else {
+        paths.push(...findUndefinedPaths(item, nextPath));
+      }
+    });
+    return paths;
+  }
+  const proto = Object.getPrototypeOf(data);
+  if (proto !== null && proto !== Object.prototype) {
+    return paths;
+  }
+  for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+    const nextPath = currentPath ? `${currentPath}.${key}` : key;
+    if (value === undefined) {
+      paths.push(nextPath);
+    } else {
+      paths.push(...findUndefinedPaths(value, nextPath));
+    }
+  }
+  return paths;
+}
+
+/**
+ * Universal recursive sanitizer for Firestore writes across ALL shops and collections:
+ * - Recursively walks all objects, nested objects, and arrays
+ * - Removes every object key where value === undefined
+ * - Converts `undefined` entries inside arrays to `null` (Firestore allows null in arrays)
+ * - Never allows `undefined` to reach Firestore
+ */
+export function cleanForFirestore<T>(data: T): T {
+  if (data === undefined) {
+    return null as unknown as T;
+  }
+  if (data === null || typeof data !== 'object') {
+    if (typeof data === 'number' && Number.isNaN(data)) {
+      return null as unknown as T;
+    }
+    return data;
+  }
+  if (Array.isArray(data)) {
+    return data.map((item) => (item === undefined ? null : cleanForFirestore(item))) as unknown as T;
+  }
+  const proto = Object.getPrototypeOf(data);
+  if (proto !== null && proto !== Object.prototype) {
+    // Preserve Date or Firestore sentinel instances (FieldValue / Timestamp)
+    return data;
+  }
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+    if (value === undefined) {
+      continue;
+    }
+    cleaned[key] = cleanForFirestore(value);
+  }
+  return cleaned as T;
+}
+
+function stripFieldByName(data: unknown, fieldName: string): unknown {
+  if (data === null || typeof data !== 'object') return data;
+  if (Array.isArray(data)) {
+    return data.map((item) => stripFieldByName(item, fieldName));
+  }
+  const proto = Object.getPrototypeOf(data);
+  if (proto !== null && proto !== Object.prototype) return data;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
+    if (k === fieldName && v === undefined) continue;
+    if (k === fieldName) continue;
+    if (v !== undefined) {
+      out[k] = stripFieldByName(v, fieldName);
+    }
+  }
+  return out;
+}
+
+function isUndefinedFieldError(err: unknown): string | null {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  if (!/Unsupported field value:\s*undefined/i.test(msg)) return null;
+  const match = msg.match(/found in field\s+([^\s)]+)/i);
+  return match?.[1] || '<unknown>';
+}
+
+/**
+ * Global guarded setDoc wrapper: always cleans nested undefined values and guards against undefined field crashes
+ */
+export async function safeSetDoc<T extends Record<string, any>>(
+  ref: DocumentReference,
+  data: T,
+  options?: SetOptions
+): Promise<void> {
+  const cleaned = cleanForFirestore(data);
+  try {
+    if (options) {
+      await setDoc(ref, cleaned, options);
+    } else {
+      await setDoc(ref, cleaned);
+    }
+  } catch (err) {
+    const badField = isUndefinedFieldError(err);
+    if (badField) {
+      console.error('[Firestore Undefined Guard][setDoc] Skipping offending field:', {
+        path: ref.path,
+        fieldPath: badField,
+        undefinedPaths: findUndefinedPaths(data),
+        payload: data,
+      });
+      const fallbackCleaned = cleanForFirestore(stripFieldByName(cleaned, badField.split('.').pop() || badField)) as Record<string, any>;
+      if (options) {
+        await setDoc(ref, fallbackCleaned, options);
+      } else {
+        await setDoc(ref, fallbackCleaned);
+      }
+      return;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Global guarded updateDoc wrapper: always cleans nested undefined values and guards against undefined field crashes
+ */
+export async function safeUpdateDoc<T extends Record<string, any>>(
+  ref: DocumentReference,
+  data: T
+): Promise<void> {
+  const cleaned = cleanForFirestore(data);
+  try {
+    await updateDoc(ref, cleaned as any);
+  } catch (err) {
+    const badField = isUndefinedFieldError(err);
+    if (badField) {
+      console.error('[Firestore Undefined Guard][updateDoc] Skipping offending field:', {
+        path: ref.path,
+        fieldPath: badField,
+        undefinedPaths: findUndefinedPaths(data),
+        payload: data,
+      });
+      const fallbackCleaned = cleanForFirestore(stripFieldByName(cleaned, badField.split('.').pop() || badField)) as Record<string, any>;
+      await updateDoc(ref, fallbackCleaned as any);
+      return;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Global guarded addDoc wrapper: always cleans nested undefined values and guards against undefined field crashes
+ */
+export async function safeAddDoc<T extends Record<string, any>>(
+  colRef: CollectionReference,
+  data: T
+): Promise<DocumentReference> {
+  const cleaned = cleanForFirestore(data);
+  try {
+    return await addDoc(colRef, cleaned);
+  } catch (err) {
+    const badField = isUndefinedFieldError(err);
+    if (badField) {
+      console.error('[Firestore Undefined Guard][addDoc] Skipping offending field:', {
+        path: colRef.path,
+        fieldPath: badField,
+        undefinedPaths: findUndefinedPaths(data),
+        payload: data,
+      });
+      const fallbackCleaned = cleanForFirestore(stripFieldByName(cleaned, badField.split('.').pop() || badField)) as Record<string, any>;
+      return await addDoc(colRef, fallbackCleaned);
+    }
+    throw err;
+  }
 }
 
 export default firestore;

@@ -26,8 +26,9 @@ import {
   normalizeShopPhoneNumber,
   firestore,
   ensureFirebaseAuth,
+  safeSetDoc,
 } from '../firebase';
-import { doc, getDoc, setDoc, deleteDoc, collection, query, where, getDocs } from 'firebase/firestore';
+import { doc, getDoc, deleteDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import {
   initFirebaseSync,
   stopRealtimeSync,
@@ -188,7 +189,7 @@ async function syncShopSessionDoc(shopPhone: string, role: UserRole): Promise<vo
   try {
     const user = await ensureFirebaseAuth();
     if (!user?.uid || !shopPhone) return;
-    await setDoc(
+    await safeSetDoc(
       doc(firestore, 'shop_sessions', user.uid),
       {
         uid: user.uid,
@@ -637,13 +638,13 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
         if (mode === 'register') {
           try {
-            await setDoc(shopDocRef, shopPayload, { merge: true });
+            await safeSetDoc(shopDocRef, shopPayload, { merge: true });
           } catch (e) {
             console.warn('Firestore shop save notice:', e);
           }
         } else {
           // On normal login, persist metadata updates in background without blocking mobile unlock
-          setDoc(shopDocRef, shopPayload, { merge: true }).catch((e) => {
+          safeSetDoc(shopDocRef, shopPayload, { merge: true }).catch((e) => {
             console.warn('Firestore shop background save notice:', e);
           });
         }
@@ -1058,7 +1059,7 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     const phone = getActiveShopPhoneNumber();
     if (phone) {
       try {
-        await setDoc(
+        await safeSetDoc(
           doc(firestore, 'shops', phone),
           { pinCode: cleanNew, updated_at: new Date().toISOString() },
           { merge: true }

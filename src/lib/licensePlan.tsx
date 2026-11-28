@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 import {
   db,
   getStoreSettings,
@@ -14,6 +14,7 @@ import {
   ensureFirebaseAuth,
   handleFirestoreError,
   OperationType,
+  safeSetDoc,
 } from '../firebase';
 import {
   PlanTier,
@@ -194,7 +195,7 @@ export const LicensePlanProvider: React.FC<{ children: React.ReactNode }> = ({ c
       const endsAtIso = updated.subscriptionEndsAt
         ? `${updated.subscriptionEndsAt.slice(0, 10)}T23:59:59.000Z`
         : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-      await setDoc(
+      await safeSetDoc(
         doc(firestore, 'shops', phone),
         {
           storeName: updated.storeName?.trim() || 'المحل الذهبي',

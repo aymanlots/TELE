@@ -35,7 +35,7 @@ import {
 } from '../types';
 import { getMoroccoDateString, getMoroccoYearMonth, addMonthsClamped, todayMA, monthMA, nowMA } from '../lib/dateUtils';
 import { encryptSensitiveData, generateUUID } from '../lib/cryptoUtils';
-import { getActiveShopPhoneNumber, setActiveShopPhoneNumber } from '../firebase';
+import { getActiveShopPhoneNumber, setActiveShopPhoneNumber, cleanForFirestore } from '../firebase';
 
 const DEVICE_ID_STORAGE_KEY = 'golden_shop_device_id';
 const SHOP_ID_STORAGE_KEY = 'golden_shop_id';
@@ -477,7 +477,7 @@ export async function queueOutboxOperation(
       uuid,
       table,
       operation,
-      payload: {
+      payload: cleanForFirestore({
         ...payload,
         uuid,
         shop_id: payload?.shop_id || shopId,
@@ -485,7 +485,7 @@ export async function queueOutboxOperation(
         created_by_name: payload?.created_by_name || name,
         updated_at: payload?.updated_at || new Date().toISOString(),
         device_id: getDeviceId(),
-      },
+      }),
       created_at: new Date().toISOString(),
       attempts: 0,
     });

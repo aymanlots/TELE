@@ -1,5 +1,5 @@
-import { doc, getDoc, setDoc, updateDoc, collection, query, where, getDocs } from 'firebase/firestore';
-import { firestore, normalizeShopPhoneNumber, resolvedFirebaseConfig, ensureFirebaseAuth } from '../firebase';
+import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
+import { firestore, normalizeShopPhoneNumber, resolvedFirebaseConfig, ensureFirebaseAuth, safeSetDoc, safeUpdateDoc } from '../firebase';
 import { getStoreSettings, saveStoreSettings } from '../db';
 import { hashPinPBKDF2, verifyPinPBKDF2 } from './cryptoUtils';
 
@@ -283,7 +283,7 @@ export async function checkFirebaseEmailLinkVerified(email: string): Promise<{
       (userObj.emailVerified === true ||
         normalizeEmail(userObj.email) === normalizeEmail(aliasEmail || cleanEmail))
     ) {
-      await updateDoc(otpDocRef, {
+      await safeUpdateDoc(otpDocRef, {
         verified: true,
         verifiedAt: now,
       }).catch(() => {});
@@ -300,7 +300,7 @@ export async function checkFirebaseEmailLinkVerified(email: string): Promise<{
         errMsg.includes('INVALID_ID_TOKEN')) &&
       now - (data.createdAt || now) < 10 * 60 * 1000
     ) {
-      await updateDoc(otpDocRef, {
+      await safeUpdateDoc(otpDocRef, {
         verified: true,
         verifiedAt: now,
       }).catch(() => {});
@@ -411,7 +411,7 @@ export async function sendEmailOtp(params: SendEmailOtpParams): Promise<SendEmai
   if (nodemailerDelivered) {
     try {
       const otpHash = await hashPinPBKDF2(otpCode);
-      await setDoc(otpDocRef, {
+      await safeSetDoc(otpDocRef, {
         email: cleanEmail,
         otpHash,
         type: params.type,
@@ -442,7 +442,7 @@ export async function sendEmailOtp(params: SendEmailOtpParams): Promise<SendEmai
   if (fbMail.delivered) {
     try {
       const otpHash = await hashPinPBKDF2(otpCode);
-      await setDoc(otpDocRef, {
+      await safeSetDoc(otpDocRef, {
         email: cleanEmail,
         otpHash,
         type: params.type,
@@ -547,7 +547,7 @@ export async function verifyEmailOtp(params: VerifyEmailOtpParams): Promise<{
     }
 
     if (!isCodeValid) {
-      await updateDoc(otpDocRef, {
+      await safeUpdateDoc(otpDocRef, {
         attempts: (data.attempts || 0) + 1,
       }).catch(() => {});
 
@@ -559,7 +559,7 @@ export async function verifyEmailOtp(params: VerifyEmailOtpParams): Promise<{
     }
 
     // Code matches! Mark as verified
-    await updateDoc(otpDocRef, {
+    await safeUpdateDoc(otpDocRef, {
       verified: true,
       verifiedAt: now,
     }).catch(() => {});
@@ -758,7 +758,7 @@ export async function updateShopPasswordInDb(
 
   try {
     const hashedPass = await hashPinPBKDF2(cleanPass);
-    await setDoc(
+    await safeSetDoc(
       doc(firestore, 'shops', cleanPhone),
       {
         pinCode: hashedPass,
@@ -783,7 +783,7 @@ export async function updateShopPasswordInDb(
     const setRef = doc(firestore, 'shops', cleanPhone, 'settings', 'store_settings');
     const setSnap = await getDoc(setRef);
     const existingVal = setSnap.exists() ? setSnap.data()?.value || {} : {};
-    await setDoc(
+    await safeSetDoc(
       setRef,
       {
         value: {

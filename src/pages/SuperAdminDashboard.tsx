@@ -29,19 +29,16 @@ import {
   ChevronDown,
   Sparkles,
 } from 'lucide-react';
-import { firestore } from '../firebase';
+import { firestore, normalizeShopPhoneNumber, safeSetDoc, safeUpdateDoc } from '../firebase';
 import {
   collection,
   onSnapshot,
   doc,
-  setDoc,
   deleteDoc,
-  updateDoc,
 } from 'firebase/firestore';
 import { CloudShopRecord } from '../types';
 import { useI18n } from '../i18n';
 import { useTheme } from '../lib/theme';
-import { normalizeShopPhoneNumber } from '../firebase';
 import { useLicensePlan } from '../lib/licensePlan';
 import { hashPinPBKDF2 } from '../lib/cryptoUtils';
 
@@ -211,7 +208,7 @@ export const SuperAdminDashboard: React.FC = () => {
       const baseTime = currentExp < Date.now() ? Date.now() : currentExp;
       const newExp = new Date(baseTime + deltaDays * 24 * 60 * 60 * 1000).toISOString();
 
-      await updateDoc(doc(firestore, 'shops', shop.phone), {
+      await safeUpdateDoc(doc(firestore, 'shops', shop.phone), {
         subscriptionExpiresAt: newExp,
         status: 'active',
         subscriptionStatus: deltaDays > 0 && shop.subscriptionStatus === 'trial' ? 'active' : shop.subscriptionStatus,
@@ -235,7 +232,7 @@ export const SuperAdminDashboard: React.FC = () => {
     if (!targetShopForCustomDate || !customExpiryDate) return;
     try {
       const isoDate = new Date(customExpiryDate).toISOString();
-      await updateDoc(doc(firestore, 'shops', targetShopForCustomDate.phone), {
+      await safeUpdateDoc(doc(firestore, 'shops', targetShopForCustomDate.phone), {
         subscriptionExpiresAt: isoDate,
         status: 'active',
         updated_at: new Date().toISOString(),
@@ -253,7 +250,7 @@ export const SuperAdminDashboard: React.FC = () => {
   const handleConfirmSuspension = async () => {
     if (!targetShopForSuspension) return;
     try {
-      await updateDoc(doc(firestore, 'shops', targetShopForSuspension.phone), {
+      await safeUpdateDoc(doc(firestore, 'shops', targetShopForSuspension.phone), {
         status: 'suspended',
         suspended: true,
         suspendedReason: suspensionReason.trim() || 'عدم تجديد الاشتراك الشهري للمنصة',
@@ -275,7 +272,7 @@ export const SuperAdminDashboard: React.FC = () => {
   // Re-activate Suspended Account
   const handleReactivateShop = async (shop: CloudShopRecord) => {
     try {
-      await updateDoc(doc(firestore, 'shops', shop.phone), {
+      await safeUpdateDoc(doc(firestore, 'shops', shop.phone), {
         status: 'active',
         suspended: false,
         suspendedReason: '',
@@ -314,7 +311,7 @@ export const SuperAdminDashboard: React.FC = () => {
     }
     try {
       const hashed = await hashPinPBKDF2(newShopPin.trim());
-      await updateDoc(doc(firestore, 'shops', targetShopForPinEdit.phone), {
+      await safeUpdateDoc(doc(firestore, 'shops', targetShopForPinEdit.phone), {
         pinCode: hashed,
         pinCodeHash: hashed,
         updated_at: new Date().toISOString(),
@@ -342,7 +339,7 @@ export const SuperAdminDashboard: React.FC = () => {
     try {
       if (targetShopForNotice) {
         // Send to single shop
-        await updateDoc(doc(firestore, 'shops', targetShopForNotice.phone), {
+        await safeUpdateDoc(doc(firestore, 'shops', targetShopForNotice.phone), {
           broadcastNotice: noticePayload,
           updated_at: new Date().toISOString(),
         });
@@ -350,7 +347,7 @@ export const SuperAdminDashboard: React.FC = () => {
       } else {
         // Broadcast to ALL shops!
         const promises = shops.map((s) =>
-          updateDoc(doc(firestore, 'shops', s.phone), {
+          safeUpdateDoc(doc(firestore, 'shops', s.phone), {
             broadcastNotice: noticePayload,
             updated_at: new Date().toISOString(),
           })
@@ -371,7 +368,7 @@ export const SuperAdminDashboard: React.FC = () => {
   // Remove Broadcast Notice from a Shop
   const handleRemoveNotice = async (shop: CloudShopRecord) => {
     try {
-      await updateDoc(doc(firestore, 'shops', shop.phone), {
+      await safeUpdateDoc(doc(firestore, 'shops', shop.phone), {
         broadcastNotice: null,
         updated_at: new Date().toISOString(),
       });
@@ -421,7 +418,7 @@ export const SuperAdminDashboard: React.FC = () => {
     try {
       const expDate = new Date(Date.now() + newStoreDurationDays * 24 * 60 * 60 * 1000).toISOString();
       const hashedPin = await hashPinPBKDF2(newStorePin.trim());
-      await setDoc(doc(firestore, 'shops', cleanPhone), {
+      await safeSetDoc(doc(firestore, 'shops', cleanPhone), {
         phone: cleanPhone,
         phoneNumber: cleanPhone,
         storeName: newStoreName.trim(),

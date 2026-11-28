@@ -1,7 +1,6 @@
 import {
   collection,
   doc,
-  setDoc,
   onSnapshot,
   Unsubscribe,
   getDoc,
@@ -15,8 +14,13 @@ import {
   OperationType,
   getActiveShopPhoneNumber,
   normalizeShopPhoneNumber,
+  cleanForFirestore,
+  findUndefinedPaths,
+  safeSetDoc,
 } from '../firebase';
 import { db, getDeviceId, getCurrentUserContext, setImmutableTrialEndDate } from '../db';
+
+export { cleanForFirestore, findUndefinedPaths };
 
 export type SyncStatusState = 'synced' | 'pending' | 'offline' | 'error' | 'unconfigured';
 
@@ -214,24 +218,21 @@ export const SYNCABLE_COLLECTIONS: string[] = [
 ];
 
 function sanitizeForFirestore(payload: Record<string, any>, docId: string, phone: string): Record<string, any> {
-  const cleanData: Record<string, any> = {};
-  for (const [k, v] of Object.entries(payload || {})) {
-    if (k === 'id' && typeof v === 'number') continue;
-    if (v !== undefined) {
-      cleanData[k] = v;
-    }
+  const rawCopy: Record<string, any> = { ...(payload || {}) };
+  if (typeof rawCopy.id === 'number') {
+    delete rawCopy.id;
   }
-  cleanData.uuid = payload?.uuid || docId;
-  cleanData.phone = phone;
-  cleanData.shop_id = payload?.shop_id || phone;
-  cleanData.device_id = payload?.device_id || getDeviceId();
-  cleanData.updated_at = cleanData.updated_at || new Date().toISOString();
-  return cleanData;
+  rawCopy.uuid = payload?.uuid || docId;
+  rawCopy.phone = phone;
+  rawCopy.shop_id = payload?.shop_id || phone;
+  rawCopy.device_id = payload?.device_id || getDeviceId();
+  rawCopy.updated_at = payload?.updated_at || new Date().toISOString();
+  return cleanForFirestore(rawCopy);
 }
 
 /**
  * Push an item to Firestore under shops/{phoneNumber}/{collectionName}/{docId}
- * On delete, ALWAYS sends a soft delete (deleted_at) via setDoc(..., { merge: true }). Never hard-deletes.
+ * On delete, ALWAYS sends a soft delete (deleted_at) via safeSetDoc(..., { merge: true }). Never hard-deletes.
  */
 async function pushItemToFirestore(
   tableKey: string,
@@ -265,19 +266,19 @@ async function pushItemToFirestore(
 
   if (operation === 'delete') {
     const nowIso = new Date().toISOString();
-    await setDoc(
+    await safeSetDoc(
       docRef,
-      {
+      cleanForFirestore({
         ...cleanData,
         deleted_at: payload?.deleted_at || nowIso,
         updated_at: nowIso,
-      },
+      }),
       { merge: true }
     );
     return;
   }
 
-  await setDoc(docRef, cleanData, { merge: true });
+  await safeSetDoc(docRef, cleanData, { merge: true });
 }
 
 /**
@@ -328,7 +329,12 @@ export async function processOutbox(
   try {
     await ensureFirebaseAuth();
     const { role } = getCurrentUserContext();
-    const outboxItems = await db.outbox.orderBy('id').limit(100).toArray();
+    const retryableOutboxItems = await db.outbox
+      .filter((item) => (item.attempts || 0) < MAX_OUTBOX_ATTEMPTS)
+      .toArray();
+    const outboxItems = retryableOutboxItems
+      .sort((a, b) => (a.id || 0) - (b.id || 0))
+      .slice(0, 100);
     if (outboxItems.length === 0) {
       return { success: true, processed: 0, errors: 0 };
     }
@@ -347,10 +353,6 @@ export async function processOutbox(
           (item.payload?.key && !SYNCABLE_SETTINGS_KEYS.has(String(item.payload.key))))
       ) {
         if (item.id) autoRemoveIds.push(item.id);
-        continue;
-      }
-      if ((item.attempts || 0) >= MAX_OUTBOX_ATTEMPTS) {
-        // Reached max 5 attempts; keep in outbox with lastError until manual retry
         continue;
       }
       if (!forceRetry && item.nextRetryAt) {
@@ -385,6 +387,17 @@ export async function processOutbox(
         } else {
           errors++;
           const info = handleFirestoreError(res.reason, OperationType.WRITE, `shops/${phone}/${item.table}`);
+          const isUndefinedErr = /Unsupported field value:\s*undefined/i.test(info.error);
+          if (isUndefinedErr) {
+            console.error('[Outbox Undefined Guard] Full item + field paths:', {
+              table: item.table,
+              uuid: item.uuid,
+              undefinedPaths: findUndefinedPaths(item.payload),
+              payload: item.payload,
+              error: info.error,
+            });
+          }
+
           const nextAttempts = (item.attempts || 0) + 1;
           const backoffMs = computeBackoffMs(nextAttempts);
           const nextRetryAt = new Date(Date.now() + backoffMs).toISOString();
@@ -401,6 +414,7 @@ export async function processOutbox(
               attempts: nextAttempts,
               lastError: info.error,
               nextRetryAt,
+              ...(isUndefinedErr ? { payload: cleanForFirestore(item.payload) } : {}),
             });
           }
         }
@@ -1337,14 +1351,14 @@ export async function autoReconcileLocalDataToFirestore(): Promise<void> {
     const ownerName = storeSettingsRec?.value?.adminName || 'المدير';
 
     const shopDocRef = doc(firestore, 'shops', phone);
-    await setDoc(
+    await safeSetDoc(
       shopDocRef,
-      {
+      cleanForFirestore({
         phoneNumber: phone,
         storeName,
         ownerName,
         updatedAt: new Date().toISOString(),
-      },
+      }),
       { merge: true }
     );
 
@@ -1391,7 +1405,7 @@ export async function autoReconcileLocalDataToFirestore(): Promise<void> {
 
           pendingWrites.push({
             ref: doc(firestore, 'shops', phone, item.collectionName, String(docUuid)),
-            data: cleanRec,
+            data: cleanForFirestore(cleanRec),
           });
         }
       })
@@ -1402,25 +1416,25 @@ export async function autoReconcileLocalDataToFirestore(): Promise<void> {
       if (storeSettingsRec && storeSettingsRec.value) {
         pendingWrites.push({
           ref: doc(firestore, 'shops', phone, 'settings', 'store_settings'),
-          data: {
+          data: cleanForFirestore({
             key: 'store_settings',
             value: storeSettingsRec.value,
             phone,
             shop_id: phone,
             updated_at: storeSettingsRec.updated_at || new Date().toISOString(),
-          },
+          }),
         });
       }
       if (posBundlesRec && posBundlesRec.value !== undefined) {
         pendingWrites.push({
           ref: doc(firestore, 'shops', phone, 'settings', 'pos_bundles'),
-          data: {
+          data: cleanForFirestore({
             key: 'pos_bundles',
             value: posBundlesRec.value,
             phone,
             shop_id: phone,
             updated_at: posBundlesRec.updated_at || new Date().toISOString(),
-          },
+          }),
         });
       }
     }
@@ -1431,9 +1445,16 @@ export async function autoReconcileLocalDataToFirestore(): Promise<void> {
       const slice = pendingWrites.slice(i, i + BATCH_LIMIT);
       const batch = writeBatch(firestore);
       for (const w of slice) {
-        batch.set(w.ref, w.data, { merge: true });
+        batch.set(w.ref, cleanForFirestore(w.data), { merge: true });
       }
-      batchPromises.push(batch.commit());
+      batchPromises.push(
+        batch.commit().catch(async (batchErr) => {
+          console.warn('[FirebaseSync] Batch commit fallback to individual safeSetDoc:', batchErr);
+          await Promise.allSettled(
+            slice.map((w) => safeSetDoc(w.ref, w.data, { merge: true }))
+          );
+        })
+      );
     }
     if (batchPromises.length > 0) {
       await Promise.all(batchPromises);
@@ -1506,7 +1527,7 @@ export async function migrateAllLocalDataToFirestore(
           const docRef = doc(firestore, 'shops', phone, item.collectionName, String(docUuid));
           const cleanRec = sanitizeForFirestore(rec, String(docUuid), phone);
 
-          await setDoc(docRef, cleanRec, { merge: true });
+          await safeSetDoc(docRef, cleanRec, { merge: true });
           totalMigrated++;
         } catch (itemErr) {
           console.warn(`Error migrating record in ${item.dexieTable}:`, itemErr);
@@ -1521,15 +1542,15 @@ export async function migrateAllLocalDataToFirestore(
       for (const sKey of ['store_settings', 'pos_bundles']) {
         const sRec = await db.settings.get(sKey);
         if (sRec && sRec.value !== undefined) {
-          await setDoc(
+          await safeSetDoc(
             doc(firestore, 'shops', phone, 'settings', sKey),
-            {
+            cleanForFirestore({
               key: sKey,
               value: sRec.value,
               phone,
               shop_id: phone,
               updated_at: sRec.updated_at || new Date().toISOString(),
-            },
+            }),
             { merge: true }
           );
           totalMigrated++;

@@ -37,6 +37,7 @@ import {
   sendPhoneOtp,
   verifyPhoneOtp,
   firestore,
+  safeSetDoc,
 } from '../firebase';
 import {
   getLocalMetaCloudConfig,
@@ -52,7 +53,7 @@ import {
   saveLocalGmailSmtpConfig,
 } from '../lib/emailOtpService';
 import { ConfirmationResult } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 
 type Step = 'phone' | 'otp';
 type AuthMode = 'login' | 'worker' | 'register' | 'forgot';
@@ -298,7 +299,7 @@ export const LockScreen: React.FC = () => {
     if (u && p) {
       saveLocalGmailSmtpConfig({ gmailUser: u, gmailAppPassword: p });
       try {
-        await setDoc(
+        await safeSetDoc(
           doc(firestore, 'platform_config', 'email_smtp'),
           { gmailAppUser: u, gmailAppPassword: p, updatedAt: new Date().toISOString() },
           { merge: true }

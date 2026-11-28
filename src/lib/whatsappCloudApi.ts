@@ -9,12 +9,10 @@
 import {
   doc,
   getDoc,
-  setDoc,
-  updateDoc,
   collection,
   getDocs,
 } from 'firebase/firestore';
-import { firestore, normalizeShopPhoneNumber } from '../firebase';
+import { firestore, normalizeShopPhoneNumber, safeSetDoc, safeUpdateDoc } from '../firebase';
 import { formatWhatsAppPhone } from './whatsapp';
 import { hashPinPBKDF2, verifyPinPBKDF2 } from './cryptoUtils';
 import { getStoreSettings, saveStoreSettings } from '../db';
@@ -193,7 +191,7 @@ export async function syncShopMembersPhoneIndex(
 
     if (memberPhone && memberPhone.length >= 9) {
       try {
-        await setDoc(
+        await safeSetDoc(
           doc(firestore, 'user_phone_index', memberPhone),
           {
             phone: memberPhone,
@@ -213,7 +211,7 @@ export async function syncShopMembersPhoneIndex(
 
     if (cleanPin && cleanPin.length >= 4) {
       try {
-        await setDoc(
+        await safeSetDoc(
           doc(firestore, 'worker_code_index', `${cleanShopPhone}_${m.id}`),
           {
             pinCode: cleanPin,
@@ -565,14 +563,14 @@ async function saveOtpRecordToDb(record: PasswordResetOtpRecord): Promise<void> 
   } catch {}
 
   try {
-    await setDoc(doc(firestore, 'password_reset_otps', record.phone), record);
+    await safeSetDoc(doc(firestore, 'password_reset_otps', record.phone), record);
   } catch (e) {
     console.warn('Firestore password_reset_otps save notice:', e);
   }
 
   if (record.shopPhone) {
     try {
-      await setDoc(
+      await safeSetDoc(
         doc(firestore, 'shops', record.shopPhone, 'otp_codes', record.phone),
         record
       );
@@ -1065,7 +1063,7 @@ export async function verifyOtpAndResetUserPassword(params: {
   if (record.accountType === 'owner') {
     // 1. Update shops/{shopPhone}
     try {
-      await setDoc(
+      await safeSetDoc(
         doc(firestore, 'shops', shopPhone),
         {
           pinCode: cleanNewPin,
@@ -1082,7 +1080,7 @@ export async function verifyOtpAndResetUserPassword(params: {
       if (setSnap.exists()) {
         const data = setSnap.data();
         const val = data?.value || {};
-        await updateDoc(setRef, {
+        await safeUpdateDoc(setRef, {
           value: { ...val, pinCode: cleanNewPin },
           updated_at: new Date().toISOString(),
         });
@@ -1104,7 +1102,7 @@ export async function verifyOtpAndResetUserPassword(params: {
     // Member / Employee account password reset
     // 1. Update user_phone_index/{cleanPhone}
     try {
-      await setDoc(
+      await safeSetDoc(
         doc(firestore, 'user_phone_index', cleanPhone),
         {
           pinCode: cleanNewPin,
@@ -1127,11 +1125,11 @@ export async function verifyOtpAndResetUserPassword(params: {
             ? { ...m, pin_code: cleanNewPin }
             : m
         );
-        await updateDoc(setRef, {
+        await safeUpdateDoc(setRef, {
           value: { ...val, shopMembers: updatedMembers },
           updated_at: new Date().toISOString(),
         });
-        await setDoc(
+        await safeSetDoc(
           doc(firestore, 'shops', shopPhone),
           {
             shopMembers: updatedMembers,
