@@ -110,6 +110,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
 
   // Dialogs
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [isClearingData, setIsClearingData] = useState(false);
   const [showImportConfirm, setShowImportConfirm] = useState(false);
   const [importJsonPayload, setImportJsonPayload] = useState<string | null>(null);
 
@@ -281,7 +282,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
 
   // Clear All Demo Data (Start fresh with empty DB)
   const handleConfirmClear = async () => {
-    console.log('[SettingsPage] handleConfirmClear: User confirmed data wipe.');
+    if (isClearingData) return;
+    setIsClearingData(true);
     try {
       await wipeAllDataAndRestart();
       setShowClearConfirm(false);
@@ -294,12 +296,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
         }
       }
       setTimeout(() => {
-        console.log('[SettingsPage] 500ms elapsed. Reloading page to reset all states to zero...');
         window.location.reload();
-      }, 500);
+      }, 400);
     } catch (err) {
       console.error('[SettingsPage] Error in handleConfirmClear:', err);
       error(language === 'ar' ? "حدث خطأ أثناء مسح البيانات." : "Erreur lors de la suppression des données.");
+    } finally {
+      setIsClearingData(false);
     }
   };
 
@@ -1461,6 +1464,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
         onConfirm={handleConfirmClear}
         title={t.settings.clearAllData}
         message={t.settings.clearAllWarning}
+        confirmLabel={
+          isClearingData
+            ? language === 'ar'
+              ? 'جاري المسح...'
+              : 'Suppression...'
+            : undefined
+        }
+        isLoading={isClearingData}
+        keepOpenOnConfirm={true}
         isDestructive={true}
       />
 

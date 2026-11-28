@@ -7,6 +7,7 @@ import {
   Unsubscribe,
   getDoc,
   getDocs,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   firestore,
@@ -565,6 +566,59 @@ export function stopRealtimeSync(): void {
     } catch {}
   }
   activeUnsubscribers = [];
+}
+
+/**
+ * Clear all business data subcollections in Firestore for the active shop ("Start from 0"),
+ * preserving the parent shop document (shops/{phone}) and settings.
+ */
+export async function clearShopCloudData(customPhone?: string): Promise<void> {
+  stopRealtimeSync();
+  const phone = customPhone ? normalizeShopPhoneNumber(customPhone) : getActiveShopPhoneNumber();
+  if (!phone || phone === '0600000000') return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+  try {
+    await ensureFirebaseAuth();
+    const collectionsToWipe = Array.from(
+      new Set([
+        ...SYNCABLE_COLLECTIONS.filter((c) => c !== 'settings'),
+        'credit_audit_logs',
+      ])
+    );
+
+    for (const colName of collectionsToWipe) {
+      const path = `shops/${phone}/${colName}`;
+      try {
+        const subColRef = collection(firestore, 'shops', phone, colName);
+        const snap = await getDocs(subColRef);
+        if (snap.empty) continue;
+
+        const docs = snap.docs;
+        for (let i = 0; i < docs.length; i += 400) {
+          const chunk = docs.slice(i, i + 400);
+          const batch = writeBatch(firestore);
+          for (const d of chunk) {
+            batch.delete(d.ref);
+          }
+          await batch.commit();
+        }
+      } catch (colErr) {
+        handleFirestoreError(colErr, OperationType.DELETE, path);
+      }
+    }
+
+    currentSnapshot = {
+      ...currentSnapshot,
+      pendingCount: 0,
+      conflictCount: 0,
+      lastError: null,
+      status: 'synced',
+    };
+    notifyListeners();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `shops/${phone}`);
+  }
 }
 
 /**

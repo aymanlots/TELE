@@ -2548,9 +2548,19 @@ export async function importDatabaseJson(jsonString: string): Promise<void> {
 /**
  * Clear all data when explicitly confirmed by owner (Start from 0 / البدء من الصفر)
  */
-export async function clearAllData(): Promise<void> {
-  console.log('[DB] clearAllData: Starting total wipe of all tables and stores...');
+export async function clearAllData(preserveShopSettings = true): Promise<void> {
+  console.log('[DB] clearAllData: Starting wipe of business tables...');
   try {
+    let preservedSettings: StoreSettings | null = null;
+    if (preserveShopSettings) {
+      try {
+        const rec = await db.settings.get('store_settings');
+        if (rec?.value) {
+          preservedSettings = { ...rec.value } as StoreSettings;
+        }
+      } catch {}
+    }
+
     const tables = [
       db.products,
       db.suppliers,
@@ -2578,36 +2588,44 @@ export async function clearAllData(): Promise<void> {
     for (const tbl of tables) {
       try {
         await tbl.clear();
-        console.log(`[DB] clearAllData: Cleared table "${tbl.name}"`);
       } catch (tblErr) {
         console.warn(`[DB] clearAllData: Warning clearing table "${tbl.name}":`, tblErr);
       }
     }
 
-    // Reset counters and backup date in settings store
+    // Reset counters, bundles, and backup date in settings store while preserving store identity
     try {
       const allSettings = await db.settings.toArray();
       for (const item of allSettings) {
         if (
           item.key.startsWith('seq_') ||
           item.key === 'lastBackupDate' ||
-          item.key === 'access_security_state'
+          item.key === 'access_security_state' ||
+          item.key === 'pos_bundles'
         ) {
           await db.settings.delete(item.key);
         }
       }
-      // Re-initialize clean store settings
+
+      const nextSettings: StoreSettings = preservedSettings
+        ? {
+            ...DEFAULT_SETTINGS,
+            ...preservedSettings,
+            lastBackupDate: undefined,
+            pendingApprovals: [],
+          }
+        : DEFAULT_SETTINGS;
+
       await db.settings.put({
         key: 'store_settings',
-        value: DEFAULT_SETTINGS,
+        value: nextSettings,
         updated_at: new Date().toISOString(),
       });
-      console.log('[DB] clearAllData: Reset sequences and store_settings to default.');
     } catch (setErr) {
       console.warn('[DB] clearAllData: Warning resetting settings:', setErr);
     }
 
-    console.log('[DB] clearAllData: Total wipe completed successfully.');
+    console.log('[DB] clearAllData: Wipe completed successfully.');
   } catch (err) {
     console.error('[DB] clearAllData: Fatal error during wipe:', err);
     throw err;
@@ -2615,24 +2633,28 @@ export async function clearAllData(): Promise<void> {
 }
 
 /**
- * Wipe all data, storage, and restart application completely from 0
+ * Wipe all business data locally and in cloud (Start from 0) while keeping store account & subscription intact
  */
 export async function wipeAllDataAndRestart(): Promise<void> {
-  console.log('[WIPE] Starting full wipe: storage + IndexedDB + reload');
+  console.log('[WIPE] Starting full wipe: cloud subcollections + IndexedDB');
   try {
-    // 1. Wipe all Dexie IndexedDB tables
-    await clearAllData();
-
-    // 2. Clear browser storage
+    // 1. Stop active Firestore listeners and wipe cloud business data subcollections
     try {
-      const savedLang = localStorage.getItem('golden_shop_language') || 'ar';
-      localStorage.clear();
+      const { clearShopCloudData } = await import('../lib/firebaseSync');
+      await clearShopCloudData();
+    } catch (cloudErr) {
+      console.warn('[WIPE] Cloud wipe warning (continuing local wipe):', cloudErr);
+    }
+
+    // 2. Wipe all Dexie IndexedDB business tables (keeping store settings & account)
+    await clearAllData(true);
+
+    // 3. Clear only transient caches (preserve logged-in phone, PIN session, language, theme & subscription)
+    try {
+      localStorage.removeItem('golden_shop_broadcast_notice');
       sessionStorage.clear();
-      // Keep language preference so UI stays in user's chosen language
-      localStorage.setItem('golden_shop_language', savedLang);
-      console.log('[WIPE] localStorage and sessionStorage cleared.');
     } catch (storageErr) {
-      console.warn('[WIPE] Error clearing browser storage:', storageErr);
+      console.warn('[WIPE] Error clearing transient storage:', storageErr);
     }
 
     console.log('[WIPE] Data wipe complete.');
