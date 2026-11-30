@@ -342,16 +342,24 @@ export const SuppliersPage: React.FC = () => {
   );
 
   return (
-    <div className="space-y-6">
+    <div className={isMobileMode ? 'space-y-2.5' : 'space-y-6'}>
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.55)]">
-        <div>
-          <h1 className="text-xl font-bold text-neutral-100 tracking-tight flex items-center gap-2">
-            <Truck className="w-5 h-5 text-amber-400" />
-            <span>{t.suppliers.title}</span>
+      <div
+        className={`flex items-center justify-between rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.55)] ${
+          isMobileMode ? 'p-3 gap-2' : 'flex-col sm:flex-row p-5 gap-4'
+        }`}
+      >
+        <div className="min-w-0">
+          <h1
+            className={`font-bold text-neutral-100 tracking-tight flex items-center gap-2 ${
+              isMobileMode ? 'text-base' : 'text-xl'
+            }`}
+          >
+            <Truck className="w-5 h-5 text-amber-400 shrink-0" />
+            <span className="truncate">{t.suppliers.title}</span>
           </h1>
-          <p className="text-xs text-neutral-400 mt-1">
-            {isAr ? 'مجموع الديون المتبقية للموردين : ' : 'Total solde dû aux fournisseurs : '}
+          <p className="text-[11px] sm:text-xs text-neutral-400 mt-0.5">
+            {isAr ? 'مجموع الديون : ' : 'Total dû : '}
             <span className="font-mono font-bold text-amber-400">
               {formatMAD(totalBalanceOwed, language)}
             </span>
@@ -359,17 +367,21 @@ export const SuppliersPage: React.FC = () => {
         </div>
         <button
           onClick={handleOpenAdd}
-          className={`flex items-center justify-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold transition shadow-sm active:scale-95 shrink-0 ${
-            isMobileMode ? 'w-full py-3.5 px-4 text-sm min-h-[48px]' : 'px-3.5 py-2 text-xs'
+          className={`flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold transition shadow-sm active:scale-95 shrink-0 ${
+            isMobileMode ? 'py-2 px-3 text-xs' : 'px-3.5 py-2 text-xs'
           }`}
         >
-          <Plus className={isMobileMode ? 'w-5 h-5' : 'w-4 h-4'} />
+          <Plus className="w-4 h-4" />
           <span>{t.suppliers.addSupplier}</span>
         </button>
       </div>
 
       {/* Search Input */}
-      <div className="p-4 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.55)]">
+      <div
+        className={`rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.55)] ${
+          isMobileMode ? 'p-2.5' : 'p-4'
+        }`}
+      >
         <div className="relative w-full max-w-md">
           <Search className="w-4 h-4 text-neutral-400 absolute start-3 top-1/2 -translate-y-1/2" />
           <input
@@ -384,7 +396,7 @@ export const SuppliersPage: React.FC = () => {
 
       {/* Suppliers Grid */}
       {filteredSuppliers.length === 0 ? (
-        <div className="py-16 text-center text-xs text-neutral-400 bg-neutral-900/40 rounded-xl border border-neutral-800 flex flex-col items-center justify-center gap-3">
+        <div className="py-12 text-center text-xs text-neutral-400 bg-neutral-900/40 rounded-xl border border-neutral-800 flex flex-col items-center justify-center gap-3">
           <Truck className="w-10 h-10 text-neutral-600" />
           <p className="text-sm font-medium text-neutral-300">
             {search
@@ -408,7 +420,7 @@ export const SuppliersPage: React.FC = () => {
       ) : (
         <div
           className={
-            isMobileMode ? 'space-y-4' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'
+            isMobileMode ? 'space-y-2.5' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'
           }
         >
           {filteredSuppliers.map((sup) => {
@@ -417,7 +429,9 @@ export const SuppliersPage: React.FC = () => {
             return (
               <div
                 key={sup.id}
-                className="p-4 sm:p-5 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between space-y-4 hover:border-neutral-700 transition shadow-sm"
+                className={`rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between hover:border-neutral-700 transition shadow-sm ${
+                  isMobileMode ? 'p-3 space-y-2.5' : 'p-4 sm:p-5 space-y-4'
+                }`}
               >
                 <div>
                   <div className="flex items-start justify-between">

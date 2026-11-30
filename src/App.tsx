@@ -43,23 +43,48 @@ import { ProUpgradeModal } from './components/ProUpgradeModal';
 import { LockScreen } from './components/LockScreen';
 import { RepairTrackerPublicView } from './components/RepairTrackerPublicView';
 import { AdminApprovalsQueueModal } from './components/AdminApprovalModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { getDefaultTabForRole } from './lib/permissions';
 import { initFirebaseSync } from './lib/firebaseSync';
 
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  factory: () => Promise<{ default: T }>
+): React.LazyExoticComponent<T> {
+  return React.lazy(async () => {
+    try {
+      return await factory();
+    } catch (err) {
+      try {
+        const lastRetry = Number(sessionStorage.getItem('golden_lazy_retry') || '0');
+        if (Date.now() - lastRetry > 15000) {
+          sessionStorage.setItem('golden_lazy_retry', String(Date.now()));
+          if ('caches' in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map((k) => caches.delete(k)));
+          }
+          window.location.reload();
+          return new Promise(() => {}) as never;
+        }
+      } catch {}
+      throw err;
+    }
+  });
+}
+
 // Lazy-loaded Pages
-const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
-const StockPage = React.lazy(() => import('./pages/StockPage').then((m) => ({ default: m.StockPage })));
-const PosPage = React.lazy(() => import('./pages/PosPage').then((m) => ({ default: m.PosPage })));
-const BonsHistoryPage = React.lazy(() => import('./pages/BonsHistoryPage').then((m) => ({ default: m.BonsHistoryPage })));
-const WarrantySavPage = React.lazy(() => import('./pages/WarrantySavPage').then((m) => ({ default: m.WarrantySavPage })));
-const CustomersPage = React.lazy(() => import('./pages/CustomersPage').then((m) => ({ default: m.CustomersPage })));
-const SuppliersPage = React.lazy(() => import('./pages/SuppliersPage').then((m) => ({ default: m.SuppliersPage })));
-const SettingsPage = React.lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
-const RepairsPage = React.lazy(() => import('./pages/RepairsPage').then((m) => ({ default: m.RepairsPage })));
-const SparePartsPage = React.lazy(() => import('./pages/SparePartsPage').then((m) => ({ default: m.SparePartsPage })));
-const ExpensesPage = React.lazy(() => import('./pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
-const ReportsPage = React.lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
-const SuperAdminDashboard = React.lazy(() => import('./pages/SuperAdminDashboard'));
+const DashboardPage = lazyWithRetry(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const StockPage = lazyWithRetry(() => import('./pages/StockPage').then((m) => ({ default: m.StockPage })));
+const PosPage = lazyWithRetry(() => import('./pages/PosPage').then((m) => ({ default: m.PosPage })));
+const BonsHistoryPage = lazyWithRetry(() => import('./pages/BonsHistoryPage').then((m) => ({ default: m.BonsHistoryPage })));
+const WarrantySavPage = lazyWithRetry(() => import('./pages/WarrantySavPage').then((m) => ({ default: m.WarrantySavPage })));
+const CustomersPage = lazyWithRetry(() => import('./pages/CustomersPage').then((m) => ({ default: m.CustomersPage })));
+const SuppliersPage = lazyWithRetry(() => import('./pages/SuppliersPage').then((m) => ({ default: m.SuppliersPage })));
+const SettingsPage = lazyWithRetry(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const RepairsPage = lazyWithRetry(() => import('./pages/RepairsPage').then((m) => ({ default: m.RepairsPage })));
+const SparePartsPage = lazyWithRetry(() => import('./pages/SparePartsPage').then((m) => ({ default: m.SparePartsPage })));
+const ExpensesPage = lazyWithRetry(() => import('./pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
+const ReportsPage = lazyWithRetry(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const SuperAdminDashboard = lazyWithRetry(() => import('./pages/SuperAdminDashboard'));
 
 // URL Path <-> AppTab Mapping
 const TAB_TO_PATH: Record<AppTab, string> = {
@@ -96,7 +121,7 @@ export function AppContent() {
   const { language, setLanguage } = useI18n();
   const { theme, toggleTheme, setTheme } = useTheme();
   const { isMobileMode, toggleViewMode } = useViewMode();
-  const { isUnlocked, isInitialPulling, userRole, isOwnerMode, canAccess, lock } = useAccessAuth();
+  const { isUnlocked, userRole, isOwnerMode, canAccess, lock } = useAccessAuth();
   const {
     planTier,
     daysRemaining,
@@ -379,7 +404,7 @@ export function AppContent() {
     );
   }
 
-  if (!isUnlocked || isInitialPulling) {
+  if (!isUnlocked) {
     return <LockScreen />;
   }
 
@@ -437,9 +462,9 @@ export function AppContent() {
       <div
         className={`relative z-10 w-full ${
           isMobileMode
-            ? 'max-w-[640px] mx-auto px-2 sm:px-4'
-            : 'w-full max-w-none px-2 sm:px-3 lg:px-5'
-        } pt-2.5 sm:pt-3.5 pb-8 flex-1 flex flex-row items-start gap-3 lg:gap-4`}
+            ? 'max-w-[640px] mx-auto px-2.5 pt-2 pb-4'
+            : 'w-full max-w-none px-2 sm:px-3 lg:px-5 pt-2.5 sm:pt-3.5 pb-8'
+        } flex-1 flex flex-row items-start gap-3 lg:gap-4`}
       >
         {/* RIGHT SIDEBAR (Visible in PC Mode) */}
         {!isMobileMode && (
@@ -460,7 +485,7 @@ export function AppContent() {
         )}
 
         {/* LEFT CONTENT AREA: Top Control & Search Bar -> Active Page */}
-        <div className="flex-1 min-w-0 flex flex-col gap-4">
+        <div className={`flex-1 min-w-0 flex flex-col ${isMobileMode ? 'gap-2.5' : 'gap-4'}`}>
           {/* TOP SEARCH & UTILITY BAR (Responsive: Search + PC/Mobile + Day/Night + Language + Approvals + Lock) */}
           <div className="w-full flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             {/* Search Row */}
@@ -493,8 +518,10 @@ export function AppContent() {
               </button>
             </div>
 
-            {/* Utility Controls Row (Decluttered: Quick Options Dropdown + Urgent Approvals + Account + Lock) */}
+            {/* Utility Controls Row (Decluttered: Quick Options Dropdown + Install App + Urgent Approvals + Account + Lock) */}
             <div className="flex items-center justify-end gap-1.5 shrink-0">
+              <PWAInstallButton />
+
               {/* Urgent Pending Worker Approvals Shortcut (Shown prominently only when requests > 0) */}
               {isOwnerMode && pendingApprovals.length > 0 && (
                 <button
@@ -673,6 +700,30 @@ export function AppContent() {
                         </span>
                       )}
                     </button>
+
+                    {/* Platform Super Admin Direct Link - Strictly for Super Admin 0618961387 */}
+                    {canAccess('platform-admin') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleNavigate('platform-admin');
+                          setIsQuickMenuOpen(false);
+                        }}
+                        className="w-full px-3 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-neutral-950 font-black flex items-center justify-between transition cursor-pointer mt-1 shadow-md"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Crown className="w-4 h-4 fill-current text-neutral-950" />
+                          <span>
+                            {language === 'ar'
+                              ? 'إدارة المنصة والمحلات'
+                              : 'Admin Plateforme'}
+                          </span>
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-950/20 text-neutral-950 font-mono font-black">
+                          Super
+                        </span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -855,7 +906,9 @@ export function AppContent() {
             return (
               <div
                 dir={language === 'ar' ? 'rtl' : 'ltr'}
-                className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_24px_rgba(0,0,0,0.35)]"
+                className={`flex items-center gap-1.5 p-1.5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_24px_rgba(0,0,0,0.35)] ${
+                  isMobileMode ? 'flex-nowrap overflow-x-auto' : 'flex-wrap'
+                }`}
               >
                 {visibleItems.map((sub) => {
                   const SubIcon = sub.icon;
@@ -865,7 +918,9 @@ export function AppContent() {
                       key={sub.id}
                       type="button"
                       onClick={() => handleNavigate(sub.id)}
-                      className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                      className={`flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl text-xs font-black transition cursor-pointer ${
+                        isMobileMode ? 'px-3 py-1.5' : 'px-3.5 py-2'
+                      } ${
                         isSubActive
                           ? 'bg-amber-400 text-neutral-950 shadow-sm'
                           : 'text-white/85 hover:text-white hover:bg-white/10'
@@ -941,6 +996,7 @@ export function AppContent() {
               {effectiveTab === 'settings' && (
                 <SettingsPage
                   initialTab={navParams?.tab}
+                  onNavigateTab={handleNavigate}
                   onSettingsSaved={async () => {
                     const settings = await getStoreSettings();
                     if (settings.lastBackupDate) {
@@ -953,7 +1009,31 @@ export function AppContent() {
                   }}
                 />
               )}
-              {effectiveTab === 'platform-admin' && <SuperAdminDashboard />}
+              {effectiveTab === 'platform-admin' &&
+                (canAccess('platform-admin') ? (
+                  <SuperAdminDashboard onNavigateBack={() => handleNavigate('dashboard')} />
+                ) : (
+                  <div className="p-8 text-center text-white bg-black/60 rounded-3xl border border-rose-500/40 max-w-lg mx-auto my-12 space-y-4">
+                    <div className="w-16 h-16 rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-400 flex items-center justify-center mx-auto">
+                      <Lock className="w-8 h-8" />
+                    </div>
+                    <h2 className="text-lg font-black text-rose-400">
+                      {language === 'ar' ? 'منطقة محظورة' : 'Accès Interdit'}
+                    </h2>
+                    <p className="text-xs text-neutral-300 leading-relaxed font-medium">
+                      {language === 'ar'
+                        ? 'لوحة تحكم المنصة مخصصة حصرياً للمدير العام (0618961387). لا يمكن لأي حساب آخر الوصول إليها.'
+                        : 'Accès réservé exclusivement au Super Admin de la plateforme (0618961387).'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate('dashboard')}
+                      className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs cursor-pointer transition shadow"
+                    >
+                      {language === 'ar' ? 'الرجوع إلى لوحة المتجر' : 'Retour à la boutique'}
+                    </button>
+                  </div>
+                ))}
             </Suspense>
           </main>
         </div>

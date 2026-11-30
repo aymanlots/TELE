@@ -112,6 +112,158 @@ export async function generateQrCodeDataUrl(text: string, width: number = 140): 
 }
 
 /**
+ * Normalize an Instagram profile URL so scanning the QR opens the Instagram profile directly.
+ * Returns empty string when no URL is configured.
+ */
+export function normalizeInstagramUrl(rawUrl?: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('@')) {
+    const user = trimmed.replace(/^@+/, '').trim();
+    return user ? `https://instagram.com/${user}` : '';
+  }
+  if (/^(www\.)?instagram\.com\//i.test(trimmed) || /^(www\.)?instagr\.am\//i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  const cleanHandle = trimmed.replace(/^\/+/, '');
+  return cleanHandle ? `https://instagram.com/${cleanHandle}` : '';
+}
+
+/**
+ * Format Instagram @handle (falls back to extracting username from Instagram URL if handle is blank).
+ */
+export function formatInstagramHandle(rawHandle?: string, rawUrl?: string): string {
+  const trimmed = (rawHandle || '').trim();
+  if (trimmed) {
+    const clean = trimmed.replace(/^@+/, '').trim();
+    return clean ? `@${clean}` : '';
+  }
+  const normalized = normalizeInstagramUrl(rawUrl);
+  if (!normalized) return '';
+  try {
+    const parsed = new URL(normalized);
+    const segment = parsed.pathname.split('/').filter(Boolean)[0];
+    if (segment) {
+      return `@${segment.replace(/^@+/, '')}`;
+    }
+  } catch {}
+  return '';
+}
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+/**
+ * Generate an Instagram-styled QR code (high error correction 'H' + centered vector Instagram badge)
+ * 100% dynamically via the `qrcode` library (no static image).
+ */
+export async function generateInstagramQrDataUrl(
+  rawUrl?: string,
+  size: number = 320
+): Promise<string> {
+  const targetUrl = normalizeInstagramUrl(rawUrl);
+  if (!targetUrl) return '';
+
+  try {
+    const canvas = document.createElement('canvas');
+    await QRCode.toCanvas(canvas, targetUrl, {
+      width: size,
+      margin: 1,
+      errorCorrectionLevel: 'H',
+      color: {
+        dark: '#111827',
+        light: '#FFFFFF',
+      },
+    });
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return canvas.toDataURL('image/png');
+    }
+
+    const actualSize = canvas.width;
+    const badgeSize = Math.round(actualSize * 0.24);
+    const haloPad = Math.max(4, Math.round(actualSize * 0.025));
+    const haloSize = badgeSize + haloPad * 2;
+    const haloX = (actualSize - haloSize) / 2;
+    const haloY = (actualSize - haloSize) / 2;
+    const badgeX = (actualSize - badgeSize) / 2;
+    const badgeY = (actualSize - badgeSize) / 2;
+
+    // White protective quiet halo around the centered Instagram emblem
+    ctx.fillStyle = '#FFFFFF';
+    drawRoundedRectPath(ctx, haloX, haloY, haloSize, haloSize, Math.round(haloSize * 0.26));
+    ctx.fill();
+
+    // Instagram gradient rounded square background
+    const grad = ctx.createLinearGradient(badgeX, badgeY + badgeSize, badgeX + badgeSize, badgeY);
+    grad.addColorStop(0, '#F58529');
+    grad.addColorStop(0.32, '#DD2A7B');
+    grad.addColorStop(0.68, '#8134AF');
+    grad.addColorStop(1, '#515BD4');
+    ctx.fillStyle = grad;
+    drawRoundedRectPath(ctx, badgeX, badgeY, badgeSize, badgeSize, Math.round(badgeSize * 0.25));
+    ctx.fill();
+
+    // Crisp white Instagram camera glyph inside the badge
+    const strokeW = Math.max(2, badgeSize * 0.085);
+    const innerPad = badgeSize * 0.2;
+    const innerSize = badgeSize - innerPad * 2;
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = strokeW;
+    drawRoundedRectPath(
+      ctx,
+      badgeX + innerPad,
+      badgeY + innerPad,
+      innerSize,
+      innerSize,
+      innerSize * 0.28
+    );
+    ctx.stroke();
+
+    // Center lens ring
+    ctx.beginPath();
+    ctx.arc(actualSize / 2, actualSize / 2, innerSize * 0.24, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Top-right flash dot
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(
+      badgeX + innerPad + innerSize * 0.74,
+      badgeY + innerPad + innerSize * 0.26,
+      Math.max(1.5, strokeW * 0.65),
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+
+    return canvas.toDataURL('image/png');
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Trigger native browser print dialog using an isolated hidden iframe.
  * Works seamlessly with Bluetooth thermal printers, USB POS receipt printers, and A4 printers
  * without triggering popup blockers or leaving the current SPA state.
@@ -155,6 +307,14 @@ export function printHtmlContent(htmlBody: string, pageCss: string): void {
       background: #FFFFFF;
       color: #000000;
       font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+    }
+    img {
+      max-width: 100%;
+    }
+    @media print {
+      img {
+        page-break-inside: avoid;
+      }
     }
     ${pageCss}
   </style>

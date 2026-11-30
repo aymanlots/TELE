@@ -1,62 +1,203 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 
-interface BeforeInstallPromptEvent extends Event {
+export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+declare global {
+  interface Window {
+    __pwaDeferredPrompt?: BeforeInstallPromptEvent | null;
+    __pwaInstalled?: boolean;
+  }
+}
+
+export type InstallOutcome = 'accepted' | 'dismissed' | 'ios' | 'unavailable';
+
+interface PWAState {
+  deferredPrompt: BeforeInstallPromptEvent | null;
+  isInstalled: boolean;
+  isIOS: boolean;
+  isAndroid: boolean;
+}
+
+function detectStandalone(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
+      window.__pwaInstalled === true
+  );
+}
+
+function detectIOS(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent.toLowerCase();
+  const isAppleMobile = /iphone|ipad|ipod/.test(ua);
+  const isIPadOS =
+    window.navigator.platform === 'MacIntel' && (window.navigator.maxTouchPoints || 0) > 1;
+  return isAppleMobile || isIPadOS;
+}
+
+function detectAndroid(): boolean {
+  if (typeof window === 'undefined') return false;
+  return /android/.test(window.navigator.userAgent.toLowerCase());
+}
+
+let sharedState: PWAState = {
+  deferredPrompt:
+    typeof window !== 'undefined' ? window.__pwaDeferredPrompt || null : null,
+  isInstalled: detectStandalone(),
+  isIOS: detectIOS(),
+  isAndroid: detectAndroid(),
+};
+
+const subscribers = new Set<(next: PWAState) => void>();
+
+function notifySubscribers() {
+  for (const cb of subscribers) {
+    cb(sharedState);
+  }
+}
+
+function updateSharedState(patch: Partial<PWAState>) {
+  sharedState = { ...sharedState, ...patch };
+  notifySubscribers();
+}
+
+let listenersAttached = false;
+
+function ensureGlobalPWAListeners() {
+  if (typeof window === 'undefined' || listenersAttached) return;
+  listenersAttached = true;
+
+  // Sync any event captured early in <head>
+  if (window.__pwaDeferredPrompt && !sharedState.deferredPrompt) {
+    sharedState = { ...sharedState, deferredPrompt: window.__pwaDeferredPrompt };
+  }
+  if (detectStandalone() && !sharedState.isInstalled) {
+    sharedState = { ...sharedState, isInstalled: true, deferredPrompt: null };
+  }
+
+  const handleBeforeInstallPrompt = (e: Event) => {
+    e.preventDefault();
+    const promptEv = e as BeforeInstallPromptEvent;
+    window.__pwaDeferredPrompt = promptEv;
+    updateSharedState({ deferredPrompt: promptEv });
+  };
+
+  const handleEarlyPromptSync = () => {
+    if (window.__pwaDeferredPrompt) {
+      updateSharedState({ deferredPrompt: window.__pwaDeferredPrompt });
+    }
+  };
+
+  const handleAppInstalled = () => {
+    window.__pwaDeferredPrompt = null;
+    window.__pwaInstalled = true;
+    updateSharedState({ isInstalled: true, deferredPrompt: null });
+  };
+
+  window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+  window.addEventListener('pwa-prompt-available', handleEarlyPromptSync);
+  window.addEventListener('appinstalled', handleAppInstalled);
+  window.addEventListener('pwa-app-installed', handleAppInstalled);
+
+  const mq = window.matchMedia?.('(display-mode: standalone)');
+  if (mq?.addEventListener) {
+    mq.addEventListener('change', (ev) => {
+      if (ev.matches) {
+        handleAppInstalled();
+      }
+    });
+  }
+}
+
+ensureGlobalPWAListeners();
+
+export async function handleInstallClick(callbacks?: {
+  onIOS?: () => void;
+  onUnavailable?: () => void;
+  onAccepted?: () => void;
+  onDismissed?: () => void;
+}): Promise<InstallOutcome> {
+  if (sharedState.isInstalled) {
+    callbacks?.onAccepted?.();
+    return 'accepted';
+  }
+
+  // iPhone / iPad Safari does not support beforeinstallprompt
+  if (sharedState.isIOS) {
+    callbacks?.onIOS?.();
+    return 'ios';
+  }
+
+  // Android Chrome / PC Chrome / Edge: trigger native browser prompt directly
+  const promptEvent =
+    sharedState.deferredPrompt ||
+    (typeof window !== 'undefined' ? window.__pwaDeferredPrompt : null) ||
+    null;
+
+  if (promptEvent) {
+    try {
+      await promptEvent.prompt();
+      const { outcome } = await promptEvent.userChoice;
+      if (typeof window !== 'undefined') {
+        window.__pwaDeferredPrompt = null;
+      }
+      if (outcome === 'accepted') {
+        if (typeof window !== 'undefined') {
+          window.__pwaInstalled = true;
+        }
+        updateSharedState({ isInstalled: true, deferredPrompt: null });
+        callbacks?.onAccepted?.();
+        return 'accepted';
+      }
+      updateSharedState({ deferredPrompt: null });
+      callbacks?.onDismissed?.();
+      return 'dismissed';
+    } catch (err) {
+      console.warn('[PWA] Browser prompt error:', err);
+      if (typeof window !== 'undefined') {
+        window.__pwaDeferredPrompt = null;
+      }
+      updateSharedState({ deferredPrompt: null });
+    }
+  }
+
+  // Fallback when deferredPrompt is unavailable
+  callbacks?.onUnavailable?.();
+  return 'unavailable';
+}
+
 export function usePWAInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
+  const [state, setState] = useState<PWAState>(() => {
+    ensureGlobalPWAListeners();
+    return sharedState;
+  });
 
   useEffect(() => {
-    // Detect standalone mode (already installed)
-    const isStandalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsInstalled(isStandalone);
-
-    // Detect iOS devices
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    const isIOSDevice = /iphone|ipad|ipod/.test(userAgent);
-    setIsIOS(isIOSDevice);
-
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-
-    const handleAppInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    window.addEventListener('appinstalled', handleAppInstalled);
-
+    ensureGlobalPWAListeners();
+    setState(sharedState);
+    const listener = (next: PWAState) => setState(next);
+    subscribers.add(listener);
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-      window.removeEventListener('appinstalled', handleAppInstalled);
+      subscribers.delete(listener);
     };
   }, []);
 
-  const install = async () => {
-    if (!deferredPrompt) return false;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === 'accepted') {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-      return true;
-    }
-    return false;
-  };
+  const install = useCallback(async () => {
+    const outcome = await handleInstallClick();
+    return outcome === 'accepted';
+  }, []);
 
   return {
-    isInstallable: !!deferredPrompt,
-    isInstalled,
-    isIOS,
+    deferredPrompt: state.deferredPrompt,
+    isInstallable: Boolean(state.deferredPrompt),
+    isInstalled: state.isInstalled,
+    isIOS: state.isIOS,
+    isAndroid: state.isAndroid,
+    handleInstallClick,
     install,
   };
 }

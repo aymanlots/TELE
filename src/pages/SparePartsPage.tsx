@@ -344,128 +344,187 @@ export const SparePartsPage: React.FC<SparePartsPageProps> = ({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Top 3D Gold KPI Cards — Financial Stock Value strictly hidden from Worker */}
-      <div className={`grid grid-cols-1 ${can('view_cost_price') ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-4`}>
-        {can('view_cost_price') && (
-          <GlassKpiCard
-            title={t.spareParts.totalStockValue}
-            value={formatMAD(totalStockValue, language)}
-            subtitle={`${spareParts.length} ${language === 'ar' ? 'مرجع مسجل' : 'références'}`}
-            variant="gold"
-            iconType="money"
-          />
-        )}
-        <GlassKpiCard
-          title={t.spareParts.totalPartsCount}
-          value={`${totalPiecesCount} PCS`}
-          subtitle={language === 'ar' ? 'قطعة غيار متوفرة في المحل' : 'unités physiques en stock'}
-          variant="green"
-          iconType="box"
-        />
-        <GlassKpiCard
-          title={t.spareParts.lowStockCount}
-          value={`${lowStockPartsCount}`}
-          subtitle={
-            lowStockPartsCount > 0
-              ? language === 'ar'
-                ? 'تحتاج إعادة طلب عاجلة'
-                : 'Sous le seuil de sécurité'
-              : language === 'ar'
-              ? 'المخزون كافي • 100%'
-              : 'Niveau optimal • 100%'
-          }
-          variant="white"
-          iconType="wrench"
-          onClick={() => setOnlyLowStock((prev) => !prev)}
-        />
-      </div>
-
-      {/* Search, Filter & Add Part Glass Bar */}
-      <div className="relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] space-y-3">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
-        <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
-          {/* Search Input */}
-          <div className="relative flex-1">
-            <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#FFD700]" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t.spareParts.searchPlaceholder}
-              className="w-full ps-10 pe-4 py-2.5 bg-black/60 border border-yellow-500/25 focus:border-[#FFD700] rounded-full text-xs text-white placeholder-gray-400 focus:outline-hidden"
-            />
+    <div className={isMobileMode ? 'space-y-2.5' : 'space-y-4'}>
+      {/* Mobile Mode: Compact 1-Line Summary Bar (Spare parts appear right at top!) */}
+      {isMobileMode ? (
+        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/45 backdrop-blur-md border border-amber-500/30 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <Cpu className="w-4 h-4 text-[#FFD700] shrink-0" />
+            <span className="font-black text-white truncate">
+              {spareParts.length} {language === 'ar' ? 'مرجع' : 'réf.'}
+            </span>
+            <span className="text-neutral-500">•</span>
+            <span className="font-mono font-bold text-[#FFD700] shrink-0">
+              {totalPiecesCount} pcs
+            </span>
           </div>
-
-          {/* Brand Filter */}
-          <select
-            value={brandFilter}
-            onChange={(e) => setBrandFilter(e.target.value)}
-            className="py-2.5 px-3.5 bg-black/60 border border-yellow-500/25 rounded-full text-xs text-white focus:border-[#FFD700] focus:outline-hidden cursor-pointer"
-          >
-            <option value="all">{t.spareParts.filterBrand}</option>
-            {uniqueBrands.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
-            ))}
-          </select>
-
-          {/* Quality Filter */}
-          <select
-            value={qualityFilter}
-            onChange={(e) => setQualityFilter(e.target.value)}
-            className="py-2.5 px-3.5 bg-black/60 border border-yellow-500/25 rounded-full text-xs text-white focus:border-[#FFD700] focus:outline-hidden cursor-pointer"
-          >
-            <option value="all">{t.spareParts.filterQuality}</option>
-            <option value="original">{t.spareParts.original}</option>
-            <option value="oem">{t.spareParts.oem}</option>
-            <option value="copy">{t.spareParts.copy}</option>
-          </select>
-
-          {/* Low Stock Toggle Button */}
-          <button
-            onClick={() => setOnlyLowStock((prev) => !prev)}
-            className={`flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-full text-xs font-bold transition border ${
-              onlyLowStock
-                ? 'bg-rose-500/20 text-rose-300 border-rose-500/50 shadow-xs'
-                : 'bg-black/60 text-gray-300 border-yellow-500/25 hover:border-yellow-500/40'
-            }`}
-          >
-            <AlertTriangle className={`w-3.5 h-3.5 ${onlyLowStock ? 'text-rose-400' : 'text-[#FFD700]'}`} />
-            <span>{t.spareParts.onlyLowStock}</span>
-          </button>
-
           <button
             type="button"
-            onClick={() =>
-              setStickerModalState({
-                isOpen: true,
-                sourceTab: 'spare_parts',
-              })
+            onClick={() => setOnlyLowStock((prev) => !prev)}
+            className={`px-2 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${
+              onlyLowStock
+                ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+                : lowStockPartsCount > 0
+                ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+            }`}
+          >
+            {language === 'ar' ? `نواقص: ${lowStockPartsCount}` : `Bas: ${lowStockPartsCount}`}
+          </button>
+        </div>
+      ) : (
+        /* Top 3D Gold KPI Cards — Desktop Mode */
+        <div className={`grid grid-cols-1 ${can('view_cost_price') ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-4`}>
+          {can('view_cost_price') && (
+            <GlassKpiCard
+              title={t.spareParts.totalStockValue}
+              value={formatMAD(totalStockValue, language)}
+              subtitle={`${spareParts.length} ${language === 'ar' ? 'مرجع مسجل' : 'références'}`}
+              variant="gold"
+              iconType="money"
+            />
+          )}
+          <GlassKpiCard
+            title={t.spareParts.totalPartsCount}
+            value={`${totalPiecesCount} PCS`}
+            subtitle={language === 'ar' ? 'قطعة غيار متوفرة في المحل' : 'unités physiques en stock'}
+            variant="green"
+            iconType="box"
+          />
+          <GlassKpiCard
+            title={t.spareParts.lowStockCount}
+            value={`${lowStockPartsCount}`}
+            subtitle={
+              lowStockPartsCount > 0
+                ? language === 'ar'
+                  ? 'تحتاج إعادة طلب عاجلة'
+                  : 'Sous le seuil de sécurité'
+                : language === 'ar'
+                ? 'المخزون كافي • 100%'
+                : 'Niveau optimal • 100%'
             }
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 text-[#FFD700] border border-yellow-500/35 font-bold text-xs transition shrink-0"
-          >
-            <QrCode className="w-4 h-4" />
-            <span>{language === 'ar' ? 'ملصقات QR' : 'Étiquettes QR'}</span>
-          </button>
+            variant="white"
+            iconType="wrench"
+            onClick={() => setOnlyLowStock((prev) => !prev)}
+          />
+        </div>
+      )}
 
-          <button
-            onClick={handleOpenAdd}
-            className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 hover:from-yellow-400 hover:to-amber-200 text-black font-black text-xs transition shadow-[0_4px_15px_rgba(255,215,0,0.3)] active:scale-95 shrink-0"
-          >
-            <Plus className="w-4 h-4 stroke-[3]" />
-            <span>{t.spareParts.addPart}</span>
-          </button>
+      {/* Search, Filter & Add Part Glass Bar */}
+      <div
+        className={`relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.55)] ${
+          isMobileMode ? 'p-2.5 space-y-2' : 'p-5 space-y-3'
+        }`}
+      >
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
+        <div className="flex flex-col md:flex-row gap-2 md:gap-3 items-stretch md:items-center">
+          {/* Search Input (+ Quick Add on Mobile) */}
+          <div className="flex items-center gap-1.5 flex-1">
+            <div className="relative flex-1 min-w-0">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#FFD700]" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t.spareParts.searchPlaceholder}
+                className={`w-full ps-9 pe-3 bg-black/60 border border-yellow-500/25 focus:border-[#FFD700] rounded-full text-xs text-white placeholder-gray-400 focus:outline-hidden ${
+                  isMobileMode ? 'py-2' : 'py-2.5'
+                }`}
+              />
+            </div>
+            {isMobileMode && (
+              <button
+                type="button"
+                onClick={handleOpenAdd}
+                className="flex items-center justify-center gap-1 px-3 py-2 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black text-xs shrink-0 active:scale-95"
+              >
+                <Plus className="w-4 h-4 stroke-[3]" />
+                <span>{language === 'ar' ? 'جديد' : 'Ajout'}</span>
+              </button>
+            )}
+          </div>
+
+          <div className={`flex items-center gap-1.5 ${isMobileMode ? 'overflow-x-auto pb-0.5' : 'flex-wrap gap-2'}`}>
+            {/* Brand Filter */}
+            <select
+              value={brandFilter}
+              onChange={(e) => setBrandFilter(e.target.value)}
+              className={`bg-black/60 border border-yellow-500/25 rounded-full text-xs text-white focus:border-[#FFD700] focus:outline-hidden cursor-pointer shrink-0 ${
+                isMobileMode ? 'py-1.5 px-2.5 text-[11px]' : 'py-2.5 px-3.5'
+              }`}
+            >
+              <option value="all">{t.spareParts.filterBrand}</option>
+              {uniqueBrands.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+
+            {/* Quality Filter */}
+            <select
+              value={qualityFilter}
+              onChange={(e) => setQualityFilter(e.target.value)}
+              className={`bg-black/60 border border-yellow-500/25 rounded-full text-xs text-white focus:border-[#FFD700] focus:outline-hidden cursor-pointer shrink-0 ${
+                isMobileMode ? 'py-1.5 px-2.5 text-[11px]' : 'py-2.5 px-3.5'
+              }`}
+            >
+              <option value="all">{t.spareParts.filterQuality}</option>
+              <option value="original">{t.spareParts.original}</option>
+              <option value="oem">{t.spareParts.oem}</option>
+              <option value="copy">{t.spareParts.copy}</option>
+            </select>
+
+            {/* Low Stock Toggle Button */}
+            <button
+              onClick={() => setOnlyLowStock((prev) => !prev)}
+              className={`flex items-center justify-center gap-1 rounded-full font-bold transition border whitespace-nowrap shrink-0 ${
+                isMobileMode ? 'px-2.5 py-1.5 text-[11px]' : 'px-3.5 py-2.5 text-xs'
+              } ${
+                onlyLowStock
+                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/50 shadow-xs'
+                  : 'bg-black/60 text-gray-300 border-yellow-500/25 hover:border-yellow-500/40'
+              }`}
+            >
+              <AlertTriangle className={`w-3.5 h-3.5 ${onlyLowStock ? 'text-rose-400' : 'text-[#FFD700]'}`} />
+              <span>{t.spareParts.onlyLowStock}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setStickerModalState({
+                  isOpen: true,
+                  sourceTab: 'spare_parts',
+                })
+              }
+              className={`flex items-center justify-center gap-1 rounded-full bg-amber-400/15 hover:bg-amber-400/25 text-[#FFD700] border border-yellow-500/35 font-bold transition whitespace-nowrap shrink-0 ${
+                isMobileMode ? 'px-2.5 py-1.5 text-[11px]' : 'px-3.5 py-2.5 text-xs'
+              }`}
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>{isMobileMode ? 'QR' : language === 'ar' ? 'ملصقات QR' : 'Étiquettes QR'}</span>
+            </button>
+
+            {!isMobileMode && (
+              <button
+                onClick={handleOpenAdd}
+                className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 hover:from-yellow-400 hover:to-amber-200 text-black font-black text-xs transition shadow-[0_4px_15px_rgba(255,215,0,0.3)] active:scale-95 shrink-0"
+              >
+                <Plus className="w-4 h-4 stroke-[3]" />
+                <span>{t.spareParts.addPart}</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
       {/* Main Parts View: Glass Cards Grid or Glassmorphism Table */}
       {isMobileMode ? (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {filteredParts.length === 0 ? (
-            <div className="py-16 text-center text-xs text-gray-400 flex flex-col items-center justify-center gap-3 bg-black/65 backdrop-blur-xl border border-yellow-500/20 rounded-[20px]">
-              <GoldWrench3D className="w-16 h-16" />
+            <div className="py-12 text-center text-xs text-gray-400 flex flex-col items-center justify-center gap-3 bg-black/65 backdrop-blur-xl border border-yellow-500/20 rounded-2xl">
+              <GoldWrench3D className="w-12 h-12" />
               <p className="text-sm font-bold text-white">
                 {search || brandFilter !== 'all' || qualityFilter !== 'all' || onlyLowStock
                   ? t.spareParts.noPartsSearch
@@ -481,12 +540,12 @@ export const SparePartsPage: React.FC<SparePartsPageProps> = ({
               return (
                 <div
                   key={part.id}
-                  className="p-4 rounded-[20px] bg-black/65 backdrop-blur-xl border border-yellow-500/20 space-y-3 shadow-[0_8px_32px_rgba(0,0,0,0.4)]"
+                  className="p-3 rounded-2xl bg-black/65 backdrop-blur-xl border border-yellow-500/20 space-y-2 shadow-[0_6px_20px_rgba(0,0,0,0.35)]"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-2xl bg-yellow-500/10 border border-yellow-500/30 flex items-center justify-center shrink-0">
-                        <GoldWrench3D className="w-8 h-8" />
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-yellow-500/10 border border-yellow-500/30 flex items-center justify-center shrink-0">
+                        <GoldWrench3D className="w-6 h-6" />
                       </div>
                       <div>
                         <div className="font-bold text-white text-sm flex items-center gap-2">
@@ -521,21 +580,21 @@ export const SparePartsPage: React.FC<SparePartsPageProps> = ({
                     </div>
                   </div>
 
-                  {/* Financial Breakdown */}
-                  <div className="grid grid-cols-2 gap-2 p-3 rounded-2xl bg-black/60 border border-yellow-500/20 text-xs font-mono">
+                  {/* Compact Price Row */}
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-black/60 border border-yellow-500/20 text-xs font-mono">
                     {can('view_cost_price') && (
-                      <div>
-                        <span className="text-[10px] text-gray-400 block uppercase">
-                          {language === 'ar' ? 'سعر الشراء' : 'Achat'}
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] text-gray-400">
+                          {language === 'ar' ? 'شراء:' : 'Achat:'}
                         </span>
                         <span className="text-white font-bold">
                           {formatMAD(part.purchasePrice, language)}
                         </span>
                       </div>
                     )}
-                    <div className={can('view_cost_price') ? 'text-end' : 'col-span-2'}>
-                      <span className="text-[10px] text-gray-400 block uppercase">
-                        {language === 'ar' ? 'سعر البيع/التركيب' : 'Vente/Pose'}
+                    <div className="flex items-center gap-1.5 ms-auto">
+                      <span className="text-[10px] text-gray-400">
+                        {language === 'ar' ? 'بيع:' : 'Vente:'}
                       </span>
                       <span className="text-[#FFD700] font-black">
                         {formatMAD(part.sellingPrice, language)}

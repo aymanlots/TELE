@@ -235,32 +235,46 @@ export const WarrantySavPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className={isMobileMode ? 'space-y-2.5' : 'space-y-6'}>
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.55)]">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-black text-gold-gradient tracking-tight flex items-center gap-2">
-            <ShieldCheck className="w-6 h-6 text-amber-400 drop-shadow-[0_0_6px_rgba(212,175,55,0.4)]" />
-            <span>{t.warranty.title}</span>
+      <div
+        className={`flex items-center justify-between rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.55)] ${
+          isMobileMode ? 'p-3 gap-2' : 'flex-col sm:flex-row p-5 gap-4'
+        }`}
+      >
+        <div className="min-w-0">
+          <h1
+            className={`font-black text-gold-gradient tracking-tight flex items-center gap-2 ${
+              isMobileMode ? 'text-base' : 'text-xl sm:text-2xl'
+            }`}
+          >
+            <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400 shrink-0 drop-shadow-[0_0_6px_rgba(212,175,55,0.4)]" />
+            <span className="truncate">{t.warranty.title}</span>
           </h1>
-          <p className="text-xs text-neutral-300 mt-1 font-medium">
-            {language === 'ar' ? 'التحقق من الضمان وتتبع الإصلاحات وإشعار الزبون بالواتساب' : 'Vérifiez l\'éligibilité de garantie par IMEI ou N° Bon et suivez les interventions techniques'}
-          </p>
+          {!isMobileMode && (
+            <p className="text-xs text-neutral-300 mt-1 font-medium">
+              {language === 'ar' ? 'التحقق من الضمان وتتبع الإصلاحات وإشعار الزبون بالواتساب' : 'Vérifiez l\'éligibilité de garantie par IMEI ou N° Bon et suivez les interventions techniques'}
+            </p>
+          )}
         </div>
         <button
           onClick={() => handleOpenCreateTicket()}
-          className={`flex items-center justify-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold transition shadow-sm active:scale-95 shrink-0 ${
-            isMobileMode ? 'w-full py-3.5 px-4 text-sm min-h-[48px]' : 'px-3.5 py-2 text-xs'
+          className={`flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold transition shadow-sm active:scale-95 shrink-0 ${
+            isMobileMode ? 'py-2 px-3 text-xs' : 'px-3.5 py-2 text-xs'
           }`}
         >
-          <Plus className={isMobileMode ? "w-5 h-5" : "w-4 h-4"} />
+          <Plus className="w-4 h-4" />
           <span>{t.warranty.createTicket}</span>
         </button>
       </div>
 
       {/* Warranty Search Checker Section */}
-      <div className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.55)] space-y-4">
-        <h2 className="text-sm font-semibold text-neutral-200">
+      <div
+        className={`rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.55)] ${
+          isMobileMode ? 'p-3 space-y-2.5' : 'p-5 space-y-4'
+        }`}
+      >
+        <h2 className="text-xs sm:text-sm font-semibold text-neutral-200">
           {t.warranty.searchHelper}
         </h2>
         <form onSubmit={handleSearchWarranty} className="flex flex-col sm:flex-row gap-2">

@@ -86,6 +86,9 @@ export const StickerPrintModal: React.FC<StickerPrintModalProps> = ({
     if (!isOpen) return;
     getStoreSettings().then((s) => {
       setStoreName(s.storeName?.trim() || '');
+      if (s.defaultStickerSize) {
+        setStickerSize(s.defaultStickerSize);
+      }
     });
     db.spareParts
       .toArray()

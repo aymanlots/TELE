@@ -71,9 +71,6 @@ export const LockScreen: React.FC = () => {
     resetAdminPasswordWithEmailCode,
     accountSuspendedNotice,
     clearSuspensionNotice,
-    isInitialPulling,
-    initialPullPct,
-    initialPullMessage,
   } = useAccessAuth();
   const { language, setLanguage } = useI18n();
   const { theme, toggleTheme } = useTheme();
@@ -1022,25 +1019,6 @@ export const LockScreen: React.FC = () => {
               <Users className="w-4 h-4" />
               <span>{isAr ? 'دخول العامل (بكود الأدمين)' : 'Accès Employé'}</span>
             </button>
-          </div>
-        )}
-
-        {/* Initial Cloud Pull Progress UI before entering Dashboard */}
-        {isInitialPulling && (
-          <div className="p-5 rounded-2xl bg-amber-500/15 border border-amber-400/50 space-y-3 text-center shadow-lg">
-            <div className="flex items-center justify-center gap-2 text-amber-300 font-black text-sm">
-              <RefreshCw className="w-5 h-5 animate-spin text-amber-400" />
-              <span>{initialPullMessage || 'كيتجبد البيانات من السحابة...'}</span>
-            </div>
-            <div className="w-full h-2.5 rounded-full bg-black/50 overflow-hidden border border-amber-500/30">
-              <div
-                className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-300"
-                style={{ width: `${Math.max(8, Math.min(100, initialPullPct))}%` }}
-              />
-            </div>
-            <div className="text-[11px] font-mono font-bold text-white/80">
-              {initialPullPct}%
-            </div>
           </div>
         )}
 

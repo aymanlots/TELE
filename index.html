@@ -100,6 +100,23 @@
 
           document.documentElement.classList.add('dark');
           document.documentElement.classList.remove('light');
+
+          // 4. Early capture of beforeinstallprompt & appinstalled before React mounts
+          window.__pwaDeferredPrompt = null;
+          window.__pwaInstalled = Boolean(
+            (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+              window.navigator.standalone === true
+          );
+          window.addEventListener('beforeinstallprompt', function(e) {
+            e.preventDefault();
+            window.__pwaDeferredPrompt = e;
+            window.dispatchEvent(new CustomEvent('pwa-prompt-available'));
+          });
+          window.addEventListener('appinstalled', function() {
+            window.__pwaDeferredPrompt = null;
+            window.__pwaInstalled = true;
+            window.dispatchEvent(new CustomEvent('pwa-app-installed'));
+          });
         } catch (e) {}
       })();
     </script>
@@ -115,9 +132,10 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Golden Shop" />
-    <link rel="apple-touch-icon" href="/assets/aistudio/image_e43ac3cd.png" />
-    <link rel="icon" type="image/png" href="/assets/aistudio/image_e43ac3cd.png" />
+    <meta name="apple-mobile-web-app-title" content="GoldenShop" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">

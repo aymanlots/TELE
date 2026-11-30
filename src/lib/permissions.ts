@@ -58,6 +58,24 @@ const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   technician: WORKER_PERMISSIONS,
 };
 
+export const SUPER_ADMIN_PHONE = '0618961387';
+export const SUPER_ADMIN_EMAIL = 'aissaaimanekhlifi@gmail.com';
+
+export function isSuperAdminAccount(phone?: string | null, email?: string | null): boolean {
+  if (!phone && !email) return false;
+  if (phone) {
+    const cleanPhone = phone.replace(/\D/g, '');
+    const cleanSuper = SUPER_ADMIN_PHONE.replace(/\D/g, '');
+    if (cleanPhone === cleanSuper || (cleanPhone.length >= 9 && cleanPhone.endsWith(cleanSuper.slice(-9)))) {
+      return true;
+    }
+  }
+  if (email && email.trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()) {
+    return true;
+  }
+  return false;
+}
+
 const ADMIN_ALLOWED_TABS: AppTab[] = [
   'dashboard',
   'pos',
@@ -72,7 +90,6 @@ const ADMIN_ALLOWED_TABS: AppTab[] = [
   'suppliers',
   'warranty',
   'settings',
-  'platform-admin',
 ];
 
 // العامل (Employee): كيدخل غير لأقسام الخدمة والستوك بدون لوحة القيادة المالية أو التقارير أو المصاريف أو الإعدادات
@@ -110,7 +127,11 @@ export function isOwnerRole(role: UserRole | undefined): boolean {
   return normalizeRole(role) === 'owner';
 }
 
-export function canAccessTab(role: UserRole | undefined, tab: AppTab): boolean {
+export function canAccessTab(role: UserRole | undefined, tab: AppTab, phone?: string | null): boolean {
+  if (tab === 'platform-admin') {
+    // STRICT GUARD: Platform Super Admin is exclusively accessible to the owner of phone 0618961387
+    return isSuperAdminAccount(phone);
+  }
   const effectiveRole = normalizeRole(role);
   const allowedTabs = ROLE_ALLOWED_TABS[effectiveRole] || ROLE_ALLOWED_TABS.owner;
   return allowedTabs.includes(tab);

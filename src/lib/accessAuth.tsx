@@ -32,7 +32,6 @@ import { doc, getDoc, deleteDoc, collection, query, where, getDocs } from 'fireb
 import {
   initFirebaseSync,
   stopRealtimeSync,
-  pullShopDataFromFirestore,
   LAST_SYNC_STORAGE_KEY,
 } from './firebaseSync';
 import {
@@ -574,12 +573,8 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           }
         }
 
-        // Now that PIN is verified, check whether this is a new device or phone switch needing initial pull
+        // Now that PIN is verified, clear stale local tables if switching to another shop phone
         const isSwitchingPhone = Boolean(prevShopPhone && prevShopPhone !== effectiveShopPhone);
-        const hasPreviousPull = Boolean(localStorage.getItem(LAST_SYNC_STORAGE_KEY));
-        const needsInitialPull =
-          (!prevShopPhone || isSwitchingPhone || !hasPreviousPull) &&
-          (typeof navigator === 'undefined' || navigator.onLine);
 
         if (isSwitchingPhone) {
           stopRealtimeSync();
@@ -713,29 +708,10 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setLockoutSecondsLeft(0);
         lastActivityRef.current = now;
 
-        // 5. On new device / phone switch, run full initial pull BEFORE showing Dashboard
-        if (needsInitialPull && (mode === 'login' || shopExistsInCloud)) {
-          setIsInitialPulling(true);
-          setInitialPullPct(5);
-          setInitialPullMessage('كيتجبد البيانات من السحابة...');
-          try {
-            await pullShopDataFromFirestore(
-              effectiveShopPhone,
-              (pct, msg) => {
-                setInitialPullPct(pct);
-                if (msg) setInitialPullMessage(msg);
-              },
-              true
-            );
-          } finally {
-            setIsInitialPulling(false);
-          }
-          setIsUnlocked(true);
-          initFirebaseSync(true);
-        } else {
-          setIsUnlocked(true);
-          initFirebaseSync(false);
-        }
+        // 5. Unlock immediately and run cloud pull + realtime sync silently in background
+        setIsInitialPulling(false);
+        setIsUnlocked(true);
+        initFirebaseSync(false);
 
         return { success: true };
       } catch (err: any) {
@@ -778,10 +754,6 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           localStorage.getItem(STORAGE_KEYS.LAST_LOGGED_PHONE) || getActiveShopPhoneNumber()
         );
         const isSwitchingPhone = Boolean(prevShopPhone && prevShopPhone !== effectiveShopPhone);
-        const hasPreviousPull = Boolean(localStorage.getItem(LAST_SYNC_STORAGE_KEY));
-        const needsInitialPull =
-          (!prevShopPhone || isSwitchingPhone || !hasPreviousPull) &&
-          (typeof navigator === 'undefined' || navigator.onLine);
 
         if (isSwitchingPhone) {
           stopRealtimeSync();
@@ -811,28 +783,9 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setLockoutSecondsLeft(0);
         lastActivityRef.current = now;
 
-        if (needsInitialPull) {
-          setIsInitialPulling(true);
-          setInitialPullPct(5);
-          setInitialPullMessage('كيتجبد البيانات من السحابة...');
-          try {
-            await pullShopDataFromFirestore(
-              effectiveShopPhone,
-              (pct, msg) => {
-                setInitialPullPct(pct);
-                if (msg) setInitialPullMessage(msg);
-              },
-              true
-            );
-          } finally {
-            setIsInitialPulling(false);
-          }
-          setIsUnlocked(true);
-          initFirebaseSync(true);
-        } else {
-          setIsUnlocked(true);
-          initFirebaseSync(false);
-        }
+        setIsInitialPulling(false);
+        setIsUnlocked(true);
+        initFirebaseSync(false);
 
         return {
           success: true,
@@ -1072,7 +1025,7 @@ export const AccessAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const isLockedOut = lockoutSecondsLeft > 0;
   const isOwnerMode = isOwnerRole(userRole);
   const can = useCallback((permission: Permission) => hasPermission(userRole, permission), [userRole]);
-  const canAccess = useCallback((tab: AppTab) => canAccessTab(userRole, tab), [userRole]);
+  const canAccess = useCallback((tab: AppTab) => canAccessTab(userRole, tab, activePhone), [userRole, activePhone]);
 
   return (
     <AccessAuthContext.Provider

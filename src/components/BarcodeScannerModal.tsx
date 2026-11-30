@@ -33,6 +33,7 @@ export interface BarcodeScannerModalProps {
   title?: string;
   mode?: ScannerMode;
   continuous?: boolean;
+  allowDuplicateScans?: boolean;
   helperText?: string;
 }
 
@@ -43,6 +44,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   title,
   mode = 'any',
   continuous = false,
+  allowDuplicateScans = false,
   helperText,
 }) => {
   const { t, language } = useI18n();
@@ -59,6 +61,8 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   modeRef.current = mode;
   const continuousRef = useRef(continuous);
   continuousRef.current = continuous;
+  const allowDuplicateScansRef = useRef(allowDuplicateScans);
+  allowDuplicateScansRef.current = allowDuplicateScans;
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [scanAttempt, setScanAttempt] = useState(0);
@@ -143,7 +147,8 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
   const recordAcceptedScan = (code: string, meta: { isIMEI?: boolean; raw?: string }) => {
     if (continuousRef.current) {
-      if (scannedHistoryRef.current.includes(code)) {
+      const enforceUnique = !allowDuplicateScansRef.current || Boolean(meta.isIMEI);
+      if (enforceUnique && scannedHistoryRef.current.includes(code)) {
         playScanErrorSound();
         setDuplicateNotice(code);
         setTimeout(() => setDuplicateNotice((curr) => (curr === code ? null : curr)), 2200);

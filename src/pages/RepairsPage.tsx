@@ -696,48 +696,102 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch, initial
   const deliveredRepairsCount = repairs.filter((r) => r.status === 'delivered').length;
 
   return (
-    <div className="space-y-4">
-      {/* 3 Top 3D Gold KPI Cards — Identical to Dashboard */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <GlassKpiCard
-          title={t.repairs.openRepairsCount}
-          value={`${openRepairsCount}`}
-          subtitle={language === 'ar' ? 'أجهزة قيد الإصلاح بالورشة' : 'appareils en atelier'}
-          variant="gold"
-          iconType="wrench"
-          onClick={() => setStatusFilter('in_progress')}
-        />
-        <GlassKpiCard
-          title={t.repairs.readyRepairsCount}
-          value={`${readyRepairsCount}`}
-          subtitle={language === 'ar' ? 'واجدة للتسليم للزبناء' : 'prêts à livrer'}
-          variant="green"
-          iconType="trend"
-          onClick={() => setStatusFilter('ready')}
-        />
-        <GlassKpiCard
-          title={t.repairs.deliveredCount}
-          value={`${deliveredRepairsCount}`}
-          subtitle={`${language === 'ar' ? 'إجمالي الملفات:' : 'Total dossiers:'} ${repairs.length}`}
-          variant="white"
-          iconType="box"
-          onClick={() => setStatusFilter('delivered')}
-        />
-      </div>
+    <div className={isMobileMode ? 'space-y-2.5' : 'space-y-4'}>
+      {/* Mobile Mode: Compact 3-Column Tappable Status Strip (Repairs list immediately at top!) */}
+      {isMobileMode ? (
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <button
+            type="button"
+            onClick={() => setStatusFilter('in_progress')}
+            className={`p-2 rounded-xl border transition cursor-pointer ${
+              statusFilter === 'in_progress'
+                ? 'bg-amber-400/20 border-amber-400 text-[#FFD700]'
+                : 'bg-black/45 border-amber-500/25 text-white'
+            }`}
+          >
+            <div className="font-mono font-black text-base text-[#FFD700]">{openRepairsCount}</div>
+            <div className="text-[10px] font-bold text-neutral-300 truncate">
+              {language === 'ar' ? 'قيد الإصلاح' : 'En cours'}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('ready')}
+            className={`p-2 rounded-xl border transition cursor-pointer ${
+              statusFilter === 'ready'
+                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                : 'bg-black/45 border-emerald-500/25 text-white'
+            }`}
+          >
+            <div className="font-mono font-black text-base text-emerald-400">{readyRepairsCount}</div>
+            <div className="text-[10px] font-bold text-neutral-300 truncate">
+              {language === 'ar' ? 'واجد' : 'Prêts'}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('delivered')}
+            className={`p-2 rounded-xl border transition cursor-pointer ${
+              statusFilter === 'delivered'
+                ? 'bg-white/20 border-white/50 text-white'
+                : 'bg-black/45 border-amber-500/25 text-white'
+            }`}
+          >
+            <div className="font-mono font-black text-base text-white">{deliveredRepairsCount}</div>
+            <div className="text-[10px] font-bold text-neutral-300 truncate">
+              {language === 'ar' ? 'مسلم' : 'Livrés'}
+            </div>
+          </button>
+        </div>
+      ) : (
+        /* 3 Top 3D Gold KPI Cards — Desktop */
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <GlassKpiCard
+            title={t.repairs.openRepairsCount}
+            value={`${openRepairsCount}`}
+            subtitle={language === 'ar' ? 'أجهزة قيد الإصلاح بالورشة' : 'appareils en atelier'}
+            variant="gold"
+            iconType="wrench"
+            onClick={() => setStatusFilter('in_progress')}
+          />
+          <GlassKpiCard
+            title={t.repairs.readyRepairsCount}
+            value={`${readyRepairsCount}`}
+            subtitle={language === 'ar' ? 'واجدة للتسليم للزبناء' : 'prêts à livrer'}
+            variant="green"
+            iconType="trend"
+            onClick={() => setStatusFilter('ready')}
+          />
+          <GlassKpiCard
+            title={t.repairs.deliveredCount}
+            value={`${deliveredRepairsCount}`}
+            subtitle={`${language === 'ar' ? 'إجمالي الملفات:' : 'Total dossiers:'} ${repairs.length}`}
+            variant="white"
+            iconType="box"
+            onClick={() => setStatusFilter('delivered')}
+          />
+        </div>
+      )}
 
       {/* Search, Stage Filter Tabs & New Repair CTA Glass Bar */}
-      <div className="relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] space-y-4">
+      <div
+        className={`relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.55)] ${
+          isMobileMode ? 'p-2.5 space-y-2' : 'p-5 space-y-4'
+        }`}
+      >
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
-        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 w-full md:w-96">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[#FFD700] absolute start-3.5 top-1/2 -translate-y-1/2" />
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1.5 w-full md:w-96">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-[#FFD700] absolute start-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t.repairs.searchPlaceholder}
-                className="w-full bg-black/60 border border-yellow-500/25 rounded-full ps-10 pe-4 py-2.5 text-xs text-white placeholder-gray-400 focus:outline-hidden focus:border-[#FFD700]"
+                className={`w-full bg-black/60 border border-yellow-500/25 rounded-full ps-9 pe-3 text-xs text-white placeholder-gray-400 focus:outline-hidden focus:border-[#FFD700] ${
+                  isMobileMode ? 'py-2' : 'py-2.5'
+                }`}
               />
             </div>
             <ScanButton
@@ -745,9 +799,23 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch, initial
               mode="any"
               size="md"
             />
+            {isMobileMode && (
+              <button
+                type="button"
+                onClick={handleOpenAdd}
+                className="flex items-center justify-center gap-1 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black px-3 py-2 text-xs shrink-0 shadow-md active:scale-95"
+              >
+                <Plus className="w-4 h-4 stroke-[3]" />
+                <span>{language === 'ar' ? 'جديد' : 'Ajout'}</span>
+              </button>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div
+            className={`flex items-center gap-1.5 ${
+              isMobileMode ? 'flex-nowrap overflow-x-auto pb-0.5' : 'flex-wrap gap-2'
+            }`}
+          >
             <button
               type="button"
               onClick={() =>
@@ -757,9 +825,11 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch, initial
                   sourceTab: 'custom',
                 })
               }
-              className="flex items-center justify-center gap-1.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 text-[#FFD700] border border-yellow-500/35 font-bold transition px-3.5 py-2.5 text-xs active:scale-95"
+              className={`flex items-center justify-center gap-1.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 text-[#FFD700] border border-yellow-500/35 font-bold transition whitespace-nowrap shrink-0 active:scale-95 ${
+                isMobileMode ? 'px-2.5 py-1.5 text-[11px]' : 'px-3.5 py-2.5 text-xs'
+              }`}
             >
-              <QrCode className="w-4 h-4" />
+              <QrCode className="w-3.5 h-3.5" />
               <span>{language === 'ar' ? 'ملصقات QR' : 'Étiquettes QR'}</span>
             </button>
 
@@ -767,26 +837,30 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch, initial
               <button
                 type="button"
                 onClick={() => setIsCommissionModalOpen(true)}
-                className="flex items-center justify-center gap-2 rounded-full bg-yellow-500/15 hover:bg-yellow-500/25 text-[#FFD700] border border-yellow-500/35 font-bold transition px-4 py-2.5 text-xs active:scale-95"
+                className={`flex items-center justify-center gap-1.5 rounded-full bg-yellow-500/15 hover:bg-yellow-500/25 text-[#FFD700] border border-yellow-500/35 font-bold transition whitespace-nowrap shrink-0 active:scale-95 ${
+                  isMobileMode ? 'px-2.5 py-1.5 text-[11px]' : 'px-4 py-2.5 text-xs'
+                }`}
               >
-                <Users className="w-4 h-4" />
-                <span>{language === 'ar' ? 'عمولات المعلمين (Commissions)' : 'Commissions Techniciens'}</span>
+                <Users className="w-3.5 h-3.5" />
+                <span>{isMobileMode ? (language === 'ar' ? 'عمولات' : 'Commissions') : language === 'ar' ? 'عمولات المعلمين (Commissions)' : 'Commissions Techniciens'}</span>
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={handleOpenAdd}
-              className="flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 hover:from-yellow-400 hover:to-amber-200 text-black font-black transition shadow-[0_4px_15px_rgba(255,215,0,0.3)] px-5 py-2.5 text-xs active:scale-95"
-            >
-              <Plus className="w-4 h-4 stroke-[3]" />
-              <span>{t.repairs.newRepair}</span>
-            </button>
+            {!isMobileMode && (
+              <button
+                type="button"
+                onClick={handleOpenAdd}
+                className="flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 hover:from-yellow-400 hover:to-amber-200 text-black font-black transition shadow-[0_4px_15px_rgba(255,215,0,0.3)] px-5 py-2.5 text-xs active:scale-95"
+              >
+                <Plus className="w-4 h-4 stroke-[3]" />
+                <span>{t.repairs.newRepair}</span>
+              </button>
+            )}
           </div>
         </div>
 
         {/* Stage Filter Tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto w-full py-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto w-full py-0.5">
           <button
             type="button"
             onClick={() => setStatusFilter('all')}
@@ -840,18 +914,18 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch, initial
           )}
         </div>
       ) : isMobileMode ? (
-        /* Mobile Mode: Large Touch-Friendly Glass Cards */
-        <div className="space-y-4">
+        /* Mobile Mode: Compact Touch-Friendly Repair Cards */
+        <div className="space-y-2.5">
           {paginatedRepairs.map((repair) => {
             const badge = getStatusBadge(repair.status);
             return (
               <div
                 key={repair.id}
-                className="p-5 rounded-[20px] bg-black/65 backdrop-blur-xl border border-yellow-500/20 space-y-4 shadow-[0_8px_32px_rgba(0,0,0,0.4)]"
+                className="p-3 rounded-2xl bg-black/65 backdrop-blur-xl border border-yellow-500/20 space-y-2 shadow-[0_6px_24px_rgba(0,0,0,0.4)]"
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-lg font-mono font-black text-xs text-[#FFD700] bg-yellow-500/15 border border-yellow-500/30">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded-lg font-mono font-black text-[11px] text-[#FFD700] bg-yellow-500/15 border border-yellow-500/30">
                       {repair.repairNumber}
                     </span>
                     <span className="text-[11px] text-gray-300 font-mono">
@@ -859,7 +933,7 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch, initial
                     </span>
                   </div>
 
-                  <span className={`px-2.5 py-1 rounded-full text-xs font-bold border flex items-center gap-1.5 ${badge.color}`}>
+                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border flex items-center gap-1 ${badge.color}`}>
                     <span className={`w-1.5 h-1.5 rounded-full ${badge.dot}`} />
                     <span>{badge.label}</span>
                   </span>
@@ -1031,36 +1105,36 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch, initial
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => handleSendWhatsApp(repair)}
-                    className="w-full py-2.5 px-4 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-2 transition active:scale-95 shadow-md min-h-[44px]"
+                    className="py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 transition active:scale-95 min-h-[38px]"
                   >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
                       {repair.status === 'ready'
-                        ? (language === 'ar' ? 'واتساب: الهاتف واجد' : 'WhatsApp : Appareil prêt')
-                        : (language === 'ar' ? 'مراسلة عبر واتساب' : 'WhatsApp Client')}
+                        ? (language === 'ar' ? 'واتساب: واجد' : 'WhatsApp Prêt')
+                        : (language === 'ar' ? 'واتساب' : 'WhatsApp')}
                     </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleOpenTrackingQr(repair)}
-                    className="w-full py-2.5 px-4 rounded-full bg-yellow-500/15 hover:bg-yellow-500/25 border border-yellow-500/35 text-[#FFD700] font-bold text-xs flex items-center justify-center gap-2 transition active:scale-95 min-h-[44px]"
+                    className="py-2 px-3 rounded-xl bg-yellow-500/15 border border-yellow-500/35 text-[#FFD700] font-bold text-[11px] flex items-center justify-center gap-1.5 transition active:scale-95 min-h-[38px]"
                   >
-                    <QrCode className="w-4 h-4" />
-                    <span>{language === 'ar' ? 'رابط و QR تتبع للزبون' : 'QR Suivi en direct'}</span>
+                    <QrCode className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{language === 'ar' ? 'QR التتبع' : 'QR Suivi'}</span>
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-1">
+                <div className="grid grid-cols-2 gap-1.5">
                   {repair.status !== 'delivered' ? (
                     <button
                       type="button"
                       onClick={() => handleQuickNextStatus(repair)}
-                      className="col-span-2 py-3 px-4 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 hover:from-yellow-400 hover:to-amber-200 text-black font-black text-xs flex items-center justify-center gap-2 transition active:scale-95 shadow-[0_4px_15px_rgba(255,215,0,0.3)] min-h-[46px]"
+                      className="col-span-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow-md min-h-[40px]"
                     >
                       <Check className="w-4 h-4" />
                       <span>
@@ -1076,7 +1150,7 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch, initial
                       </span>
                     </button>
                   ) : (
-                    <div className="col-span-2 py-2.5 px-3 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[#22c55e] text-center font-bold text-xs">
+                    <div className="col-span-2 py-2 px-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-[#22c55e] text-center font-bold text-xs">
                       {t.repairs.delivered} ({repair.actualDeliveryDate || repair.intakeDate})
                     </div>
                   )}
@@ -1084,44 +1158,38 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch, initial
                   <button
                     type="button"
                     onClick={() => handlePrintRepairSticker(repair)}
-                    className="col-span-2 py-2.5 px-3 rounded-full bg-amber-400 hover:bg-amber-300 text-neutral-950 font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95 min-h-[42px]"
+                    className="py-2 px-2.5 rounded-xl bg-amber-400 text-neutral-950 font-black text-[11px] flex items-center justify-center gap-1 transition active:scale-95 min-h-[38px]"
                   >
-                    <QrCode className="w-3.5 h-3.5" />
-                    <span>
-                      {language === 'ar'
-                        ? 'طبع ملصق QR والتتبع (يلصق على الهاتف)'
-                        : 'Imprimer Étiquette QR & Suivi'}
-                    </span>
+                    <QrCode className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{language === 'ar' ? 'ملصق QR' : 'Étiquette QR'}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => handlePrintDeposit(repair)}
-                    className="py-2.5 px-3 rounded-full bg-black/60 hover:bg-black/80 border border-yellow-500/25 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 min-h-[44px]"
-                  >
-                    <Printer className="w-3.5 h-3.5 text-[#FFD700]" />
-                    <span>{t.repairs.printDepositReceipt}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handlePrintDelivery(repair)}
-                    className="py-2.5 px-3 rounded-full bg-black/60 hover:bg-black/80 border border-yellow-500/25 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 min-h-[44px]"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-[#22c55e]" />
-                    <span>{t.repairs.printDeliveryReceipt}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleRequestDeleteRepair(repair)}
-                    className="col-span-2 py-2 px-3 rounded-full bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/25 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
-                    title={language === 'ar' ? 'إلغاء وحذف الإصلاح' : 'Annuler et supprimer la réparation'}
-                  >
-                    {!can('delete_records') && <Lock className="w-3 h-3" />}
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{language === 'ar' ? 'إلغاء الإصلاح واسترجاع القطع' : 'Annuler la réparation (Restituer les pièces)'}</span>
-                  </button>
+                  <div className="grid grid-cols-3 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handlePrintDeposit(repair)}
+                      className="py-2 px-1.5 rounded-xl bg-black/60 border border-yellow-500/25 text-white flex items-center justify-center transition active:scale-95 min-h-[38px]"
+                      title={t.repairs.printDepositReceipt}
+                    >
+                      <Printer className="w-3.5 h-3.5 text-[#FFD700]" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePrintDelivery(repair)}
+                      className="py-2 px-1.5 rounded-xl bg-black/60 border border-yellow-500/25 text-white flex items-center justify-center transition active:scale-95 min-h-[38px]"
+                      title={t.repairs.printDeliveryReceipt}
+                    >
+                      <FileText className="w-3.5 h-3.5 text-[#22c55e]" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRequestDeleteRepair(repair)}
+                      className="py-2 px-1.5 rounded-xl bg-rose-500/10 text-rose-400 border border-rose-500/25 flex items-center justify-center transition active:scale-95 min-h-[38px]"
+                      title={language === 'ar' ? 'إلغاء وحذف الإصلاح' : 'Annuler et supprimer la réparation'}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );

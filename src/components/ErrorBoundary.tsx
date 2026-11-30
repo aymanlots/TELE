@@ -24,12 +24,22 @@ export class ErrorBoundary extends Component<Props, State> {
     console.error('[ErrorBoundary caught crash]:', error, errorInfo);
   }
 
-  private handleReload = () => {
+  private handleReload = async () => {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch {}
     window.location.reload();
   };
 
-  private handleReset = () => {
+  private handleReset = async () => {
     try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
       localStorage.clear();
       sessionStorage.clear();
     } catch {}

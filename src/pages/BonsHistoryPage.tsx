@@ -370,25 +370,44 @@ export const BonsHistoryPage: React.FC<BonsHistoryPageProps> = ({ initialSearch 
   const totalOrdersRemaining = filteredSales.reduce((acc, s) => acc + (s.remainingAmount || 0), 0);
 
   return (
-    <div className="space-y-6">
+    <div className={isMobileMode ? 'space-y-2.5' : 'space-y-6'}>
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-neutral-900 border border-amber-500/20 shadow-xl shadow-black/80">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-black text-gold-gradient tracking-tight flex items-center gap-2">
-            <History className="w-6 h-6 text-amber-400 drop-shadow-[0_0_6px_rgba(212,175,55,0.4)]" />
-            <span>{t.bons.title}</span>
+      <div
+        className={`flex items-center justify-between gap-3 rounded-2xl bg-neutral-900 border border-amber-500/20 shadow-xl shadow-black/80 ${
+          isMobileMode ? 'px-3 py-2.5' : 'flex-col sm:flex-row p-5 gap-4'
+        }`}
+      >
+        <div className="min-w-0">
+          <h1
+            className={`font-black text-gold-gradient tracking-tight flex items-center gap-2 ${
+              isMobileMode ? 'text-base' : 'text-xl sm:text-2xl'
+            }`}
+          >
+            <History className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400 shrink-0 drop-shadow-[0_0_6px_rgba(212,175,55,0.4)]" />
+            <span className="truncate">{t.bons.title}</span>
           </h1>
-          <p className="text-xs text-neutral-300 mt-1 font-medium">
-            {language === 'ar' ? 'البحث، إعادة الطباعة، وتتبع الدفعات والكريدي لكل وصل' : 'Recherchez, réimprimez et gérez les retours ou versements pour chaque bon de vente'}
-          </p>
+          {!isMobileMode && (
+            <p className="text-xs text-neutral-300 mt-1 font-medium">
+              {language === 'ar' ? 'البحث، إعادة الطباعة، وتتبع الدفعات والكريدي لكل وصل' : 'Recherchez, réimprimez et gérez les retours ou versements pour chaque bon de vente'}
+            </p>
+          )}
         </div>
+        {isMobileMode && (
+          <span className="text-[11px] font-mono font-bold text-amber-300 shrink-0">
+            {filteredSales.length} {language === 'ar' ? 'بون' : 'bon(s)'}
+          </span>
+        )}
       </div>
 
       {/* Filter Strip */}
-      <div className="flex flex-col md:flex-row items-center justify-between gap-3 p-4 rounded-xl bg-neutral-900/70 border border-neutral-800">
+      <div
+        className={`flex flex-col md:flex-row items-stretch md:items-center justify-between rounded-xl bg-neutral-900/70 border border-neutral-800 ${
+          isMobileMode ? 'p-2.5 gap-2' : 'p-4 gap-3'
+        }`}
+      >
         {/* Search + Camera Scan */}
-        <div className="flex items-center gap-2 w-full md:w-96">
-          <div className="relative flex-1">
+        <div className="flex items-center gap-1.5 w-full md:w-96">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-neutral-400 absolute start-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -406,27 +425,27 @@ export const BonsHistoryPage: React.FC<BonsHistoryPageProps> = ({ initialSearch 
         </div>
 
         {/* Date & Status Filters */}
-        <div className="flex items-center gap-2 w-full md:w-auto">
+        <div className={`flex items-center gap-1.5 w-full md:w-auto ${isMobileMode ? 'overflow-x-auto pb-0.5' : 'gap-2'}`}>
           {/* Date Picker */}
-          <div className="relative">
+          <div className="relative shrink-0">
             <input
               type="date"
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
-              className="bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-xs text-neutral-200 focus:outline-hidden"
+              className="bg-neutral-950 border border-neutral-800 rounded-lg px-2 py-1.5 text-[11px] text-neutral-200 focus:outline-hidden"
             />
             {dateFilter && (
               <button
                 onClick={() => setDateFilter('')}
                 className="text-[10px] text-amber-400 ps-1 hover:underline"
               >
-                Effacer
+                ×
               </button>
             )}
           </div>
 
           {/* Status buttons */}
-          <div className="flex items-center gap-1 bg-neutral-950 p-1 rounded-lg border border-neutral-800 text-xs">
+          <div className="flex items-center gap-1 bg-neutral-950 p-1 rounded-lg border border-neutral-800 text-[11px] shrink-0">
             <button
               onClick={() => setStatusFilter('all')}
               className={`px-2.5 py-1 rounded transition ${
@@ -483,87 +502,87 @@ export const BonsHistoryPage: React.FC<BonsHistoryPageProps> = ({ initialSearch 
             </p>
           </div>
         ) : isMobileMode ? (
-          /* Mobile Mode: Vertical Touch-Friendly Cards */
-          <div className="p-3 space-y-3">
+          /* Mobile Mode: Compact Touch-Friendly Bon Cards */
+          <div className="p-2.5 space-y-2">
             {paginatedSales.map((sale) => (
               <div
                 key={sale.id}
-                className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-3 shadow-md"
+                className="p-3 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-2 shadow-md"
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-black text-amber-400 text-sm">{sale.bonNumber}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-mono font-black text-amber-400 text-xs">{sale.bonNumber}</span>
                     {sale.status === 'returned' ? (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30">
                         {t.bons.returnedStatus}
                       </span>
                     ) : sale.status === 'partially_returned' ? (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
                         Partiel
                       </span>
                     ) : null}
                   </div>
-                  <span className="text-xs text-neutral-400 font-mono">{sale.date}</span>
+                  <span className="text-[11px] text-neutral-400 font-mono shrink-0">{sale.date}</span>
                 </div>
 
-                <div className="flex items-center justify-between border-b border-neutral-800/80 pb-2">
-                  <div>
-                    <div className="font-bold text-sm text-neutral-100">{sale.customerName}</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 truncate">
+                    <span className="font-bold text-xs text-neutral-100">{sale.customerName}</span>
                     {sale.customerPhone && (
-                      <div className="text-xs text-neutral-400 font-mono mt-0.5">{sale.customerPhone}</div>
+                      <span className="text-[11px] text-neutral-400 font-mono ms-2">{sale.customerPhone}</span>
                     )}
                   </div>
-                  <span className="text-xs px-2.5 py-1 rounded-lg bg-neutral-900 border border-neutral-800 text-neutral-300 font-medium">
-                    {sale.items.length} {language === 'ar' ? 'مواد' : 'articles'}
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-neutral-900 border border-neutral-800 text-neutral-300 font-medium shrink-0">
+                    {sale.items.length} {language === 'ar' ? 'مواد' : 'art.'}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 text-center py-2 bg-neutral-900/80 rounded-xl p-2 border border-neutral-800/60">
+                <div className="grid grid-cols-3 gap-1.5 text-center py-1.5 bg-neutral-900/80 rounded-xl px-2 border border-neutral-800/60">
                   <div>
-                    <div className="text-[10px] text-neutral-400 uppercase font-semibold">{t.total}</div>
-                    <div className="font-mono font-bold text-sm text-neutral-100 mt-0.5">
+                    <div className="text-[9px] text-neutral-400 uppercase font-semibold">{t.total}</div>
+                    <div className="font-mono font-bold text-xs text-neutral-100">
                       {formatMAD(getNetTotal(sale), language)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-emerald-400/90 uppercase font-semibold">{t.paid}</div>
-                    <div className="font-mono font-bold text-sm text-emerald-400 mt-0.5">
+                    <div className="text-[9px] text-emerald-400/90 uppercase font-semibold">{t.paid}</div>
+                    <div className="font-mono font-bold text-xs text-emerald-400">
                       {formatMAD(sale.paidAmount, language)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-rose-400/90 uppercase font-semibold">{t.remaining}</div>
-                    <div className="font-mono font-bold text-sm text-rose-400 mt-0.5">
+                    <div className="text-[9px] text-rose-400/90 uppercase font-semibold">{t.remaining}</div>
+                    <div className="font-mono font-bold text-xs text-rose-400">
                       {formatMAD(sale.remainingAmount, language)}
                     </div>
                   </div>
                 </div>
 
-                {/* Big Touch Action Buttons for Mobile */}
-                <div className="grid grid-cols-2 gap-2 pt-1">
+                {/* Compact Touch Action Buttons for Mobile */}
+                <div className="grid grid-cols-3 gap-1.5">
                   <button
                     onClick={() => setViewSale(sale)}
-                    className="py-2.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-100 font-bold text-xs flex items-center justify-center gap-1.5 border border-neutral-700 transition active:scale-95 min-h-[44px]"
+                    className="py-2 px-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-100 font-bold text-[11px] flex items-center justify-center gap-1 border border-neutral-700 transition active:scale-95 min-h-[38px]"
                   >
-                    <Eye className="w-4 h-4 text-amber-400" />
-                    <span>{language === 'ar' ? 'التفاصيل' : 'Détails'}</span>
+                    <Eye className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span className="truncate">{language === 'ar' ? 'تفاصيل' : 'Détails'}</span>
                   </button>
 
                   <button
                     onClick={() => setReceiptPrintSale(sale)}
-                    className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow-sm min-h-[44px]"
+                    className="py-2 px-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold text-[11px] flex items-center justify-center gap-1 transition active:scale-95 shadow-sm min-h-[38px]"
                   >
-                    <Printer className="w-4 h-4" />
-                    <span>{language === 'ar' ? 'معاينة / طباعة' : 'Aperçu / Imprimer'}</span>
+                    <Printer className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{language === 'ar' ? 'طباعة' : 'Impr.'}</span>
                   </button>
 
                   <button
                     onClick={() => handleSendWhatsApp(sale)}
-                    className="col-span-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow-sm min-h-[44px]"
+                    className="py-2 px-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1 transition active:scale-95 shadow-sm min-h-[38px]"
                     title={t.whatsapp.sendReceipt}
                   >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>{language === 'ar' ? 'إرسال تفاصيل الوصل بالواتساب' : 'Envoyer détails via WhatsApp'}</span>
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{language === 'ar' ? 'واتساب' : 'WhatsApp'}</span>
                   </button>
 
                   {sale.remainingAmount > 0 && sale.customerId && (
@@ -572,9 +591,9 @@ export const BonsHistoryPage: React.FC<BonsHistoryPageProps> = ({ initialSearch 
                         setPaymentSale(sale);
                         setPaymentAmount(sale.remainingAmount);
                       }}
-                      className="col-span-2 py-2.5 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 min-h-[44px]"
+                      className="col-span-3 py-2 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 min-h-[38px]"
                     >
-                      <CreditCard className="w-4 h-4 text-emerald-400" />
+                      <CreditCard className="w-3.5 h-3.5 text-emerald-400" />
                       <span>{t.bons.registerPayment} ({formatMAD(sale.remainingAmount, language)})</span>
                     </button>
                   )}

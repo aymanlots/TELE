@@ -20,6 +20,7 @@ import { getMoroccoDateString, getMoroccoYearMonth } from '../lib/dateUtils';
 import { useToast } from '../components/Toast';
 import { CashClosureModal } from '../components/CashClosureModal';
 import { GlassKpiCard, GoldInventoryBox3D, GoldMoneyStack3D } from '../components/GoldenGlassUI';
+import { useViewMode } from '../lib/viewMode';
 
 type ReportPeriod = 'today' | 'week' | 'month' | 'lastMonth' | 'year' | 'custom';
 
@@ -29,6 +30,7 @@ interface ReportsPageProps {
 
 export const ReportsPage: React.FC<ReportsPageProps> = ({ initialSubTab }) => {
   const { language } = useI18n();
+  const { isMobileMode } = useViewMode();
   const { success, error } = useToast();
   const isAr = language === 'ar';
 
@@ -436,36 +438,70 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ initialSubTab }) => {
   };
 
   return (
-    <div className="space-y-4">
-      {/* 3 Top 3D Gold KPI Cards — Identical to Dashboard */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <GlassKpiCard
-          title={isAr ? 'رقم معاملات المبيعات والإصلاحات' : 'Chiffre d’Affaires Global'}
-          value={formatMAD(report.salesRevenue + report.repairsRevenue, language)}
-          subtitle={`${isAr ? 'هامش الربح:' : 'Marge:'} ${formatMAD(report.salesGrossMargin + report.repairsProfit, language)}`}
-          variant="gold"
-          iconType="money"
-        />
-        <GlassKpiCard
-          title={isAr ? 'الربح الصافي الحقيقي' : 'Bénéfice Net Réel'}
-          value={formatMAD(report.netProfit, language)}
-          subtitle={isAr ? 'بعد خصم السلعة والمصاريف' : 'Marge + Réparations − Dépenses'}
-          variant="green"
-          iconType="trend"
-        />
-        <GlassKpiCard
-          title={isAr ? 'قيمة المخزون الحالية' : 'Valorisation du Stock'}
-          value={formatMAD(report.stockCostValue, language)}
-          subtitle={`${isAr ? 'القيمة البيعية:' : 'Valeur vente:'} ${formatMAD(report.stockRetailValue, language)}`}
-          variant="white"
-          iconType="box"
-        />
-      </div>
+    <div className={isMobileMode ? 'space-y-2.5' : 'space-y-4'}>
+      {/* Mobile Mode: Compact 3-Column Financial Mini Strip */}
+      {isMobileMode ? (
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="p-2 rounded-xl bg-black/50 border border-amber-500/30">
+            <div className="text-[10px] text-neutral-400 truncate">
+              {isAr ? 'المعاملات' : 'C.A. Global'}
+            </div>
+            <div className="font-mono font-black text-xs text-[#FFD700] mt-0.5 truncate" dir="ltr">
+              {formatMAD(report.salesRevenue + report.repairsRevenue, language)}
+            </div>
+          </div>
+          <div className="p-2 rounded-xl bg-black/50 border border-emerald-500/30">
+            <div className="text-[10px] text-neutral-400 truncate">
+              {isAr ? 'الربح الصافي' : 'Bénéfice Net'}
+            </div>
+            <div className="font-mono font-black text-xs text-emerald-400 mt-0.5 truncate" dir="ltr">
+              {formatMAD(report.netProfit, language)}
+            </div>
+          </div>
+          <div className="p-2 rounded-xl bg-black/50 border border-amber-500/25">
+            <div className="text-[10px] text-neutral-400 truncate">
+              {isAr ? 'قيمة الستوك' : 'Val. Stock'}
+            </div>
+            <div className="font-mono font-black text-xs text-white mt-0.5 truncate" dir="ltr">
+              {formatMAD(report.stockCostValue, language)}
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* 3 Top 3D Gold KPI Cards — Desktop */
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <GlassKpiCard
+            title={isAr ? 'رقم معاملات المبيعات والإصلاحات' : 'Chiffre d’Affaires Global'}
+            value={formatMAD(report.salesRevenue + report.repairsRevenue, language)}
+            subtitle={`${isAr ? 'هامش الربح:' : 'Marge:'} ${formatMAD(report.salesGrossMargin + report.repairsProfit, language)}`}
+            variant="gold"
+            iconType="money"
+          />
+          <GlassKpiCard
+            title={isAr ? 'الربح الصافي الحقيقي' : 'Bénéfice Net Réel'}
+            value={formatMAD(report.netProfit, language)}
+            subtitle={isAr ? 'بعد خصم السلعة والمصاريف' : 'Marge + Réparations − Dépenses'}
+            variant="green"
+            iconType="trend"
+          />
+          <GlassKpiCard
+            title={isAr ? 'قيمة المخزون الحالية' : 'Valorisation du Stock'}
+            value={formatMAD(report.stockCostValue, language)}
+            subtitle={`${isAr ? 'القيمة البيعية:' : 'Valeur vente:'} ${formatMAD(report.stockRetailValue, language)}`}
+            variant="white"
+            iconType="box"
+          />
+        </div>
+      )}
 
       {/* Sub-navigation, Period Filter & Export Actions Glass Bar */}
-      <div className="relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] space-y-4">
+      <div
+        className={`relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.55)] ${
+          isMobileMode ? 'p-2.5 space-y-2' : 'p-5 space-y-4'
+        }`}
+      >
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 bg-black/60 p-1 rounded-full border border-yellow-500/25 overflow-x-auto">
             <button
               type="button"

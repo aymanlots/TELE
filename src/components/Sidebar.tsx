@@ -294,9 +294,51 @@ export const Sidebar: React.FC<SidebarProps> = ({
             })}
           </nav>
 
+          {/* Platform Super Admin Direct Link - Strictly for Super Admin 0618961387 */}
+          {canAccess('platform-admin') && (
+            <div className="pt-2 mt-2 border-t border-white/10 shrink-0">
+              <a
+                href="/platform-admin"
+                aria-current={activeTab === 'platform-admin' ? 'page' : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onSelectTab('platform-admin');
+                  onCloseMobile();
+                }}
+                title={isCollapsed ? (isAr ? 'لوحة تحكم المنصة والاشتراكات' : 'Admin Plateforme') : undefined}
+                className={`w-full flex items-center ${
+                  isCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2.5'
+                } text-xs rounded-xl transition-all cursor-pointer no-underline ${
+                  activeTab === 'platform-admin'
+                    ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-neutral-950 font-black shadow-[0_4px_12px_rgba(251,191,36,0.35)] border border-amber-300'
+                    : 'text-amber-300 hover:text-amber-200 hover:bg-amber-500/15 font-bold border border-amber-500/25 bg-amber-500/5'
+                }`}
+              >
+                <div
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 backdrop-blur-md transition-all ${
+                    activeTab === 'platform-admin'
+                      ? 'bg-neutral-950/20 text-neutral-950 shadow-inner'
+                      : 'bg-amber-400/20 border border-amber-400/35 text-amber-300'
+                  }`}
+                >
+                  <Crown
+                    className={`w-4 h-4 shrink-0 ${
+                      activeTab === 'platform-admin' ? 'text-neutral-950 stroke-[2.5] fill-current' : 'text-amber-400 fill-amber-400/30'
+                    }`}
+                  />
+                </div>
+                {!isCollapsed && (
+                  <span className="truncate">
+                    {isAr ? 'إدارة المنصة والمحلات' : 'Admin Plateforme'}
+                  </span>
+                )}
+              </a>
+            </div>
+          )}
+
           {/* Clean Settings & Account Management Link */}
           {canAccessSettings && (
-            <div className="pt-2.5 mt-2 border-t border-white/10 shrink-0">
+            <div className="pt-2 mt-2 border-t border-white/10 shrink-0">
               <a
                 href="/settings"
                 aria-current={activeTab === 'settings' ? 'page' : undefined}

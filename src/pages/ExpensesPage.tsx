@@ -585,61 +585,93 @@ export const ExpensesPage: React.FC = () => {
   }, [customCategories, language]);
 
   return (
-    <div className="space-y-4">
-      {/* 3 Top 3D Gold KPI Cards — Identical to Dashboard */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <GlassKpiCard
-          title={t.expenses.cards.salesRevenue}
-          value={formatMAD(stats.totalSalesRevenue, language)}
-          subtitle={`${t.expenses.cards.grossProfit}: ${formatMAD(stats.grossProfit, language)}`}
-          variant="gold"
-          iconType="money"
-        />
-        <GlassKpiCard
-          title={t.expenses.cards.netProfit}
-          value={formatMAD(stats.netProfit, language)}
-          subtitle={language === 'ar' ? 'الربح الإجمالي − المصاريف' : 'Marge brute − Dépenses'}
-          variant="green"
-          iconType="trend"
-        />
-        <GlassKpiCard
-          title={t.expenses.cards.totalExpenses}
-          value={formatMAD(stats.totalExpenses, language)}
-          subtitle={`${t.expenses.cards.unpaidCredit}: ${formatMAD(stats.unpaidCreditInPeriod, language)}`}
-          variant="white"
-          iconType="box"
-        />
-      </div>
+    <div className={isMobileMode ? 'space-y-2.5' : 'space-y-4'}>
+      {/* Mobile Mode: Compact 3-Column Financial Mini Strip */}
+      {isMobileMode ? (
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="p-2 rounded-xl bg-black/50 border border-amber-500/30">
+            <div className="text-[10px] text-neutral-400 truncate">{t.expenses.cards.salesRevenue}</div>
+            <div className="font-mono font-black text-xs text-[#FFD700] mt-0.5 truncate" dir="ltr">
+              {formatMAD(stats.totalSalesRevenue, language)}
+            </div>
+          </div>
+          <div className="p-2 rounded-xl bg-black/50 border border-emerald-500/30">
+            <div className="text-[10px] text-neutral-400 truncate">{t.expenses.cards.netProfit}</div>
+            <div className="font-mono font-black text-xs text-emerald-400 mt-0.5 truncate" dir="ltr">
+              {formatMAD(stats.netProfit, language)}
+            </div>
+          </div>
+          <div className="p-2 rounded-xl bg-black/50 border border-rose-500/30">
+            <div className="text-[10px] text-neutral-400 truncate">{t.expenses.cards.totalExpenses}</div>
+            <div className="font-mono font-black text-xs text-rose-300 mt-0.5 truncate" dir="ltr">
+              {formatMAD(stats.totalExpenses, language)}
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* 3 Top 3D Gold KPI Cards — Desktop */
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <GlassKpiCard
+            title={t.expenses.cards.salesRevenue}
+            value={formatMAD(stats.totalSalesRevenue, language)}
+            subtitle={`${t.expenses.cards.grossProfit}: ${formatMAD(stats.grossProfit, language)}`}
+            variant="gold"
+            iconType="money"
+          />
+          <GlassKpiCard
+            title={t.expenses.cards.netProfit}
+            value={formatMAD(stats.netProfit, language)}
+            subtitle={language === 'ar' ? 'الربح الإجمالي − المصاريف' : 'Marge brute − Dépenses'}
+            variant="green"
+            iconType="trend"
+          />
+          <GlassKpiCard
+            title={t.expenses.cards.totalExpenses}
+            value={formatMAD(stats.totalExpenses, language)}
+            subtitle={`${t.expenses.cards.unpaidCredit}: ${formatMAD(stats.unpaidCreditInPeriod, language)}`}
+            variant="white"
+            iconType="box"
+          />
+        </div>
+      )}
 
       {/* Tabs, Period Navigation & Quick Actions Glass Bar */}
-      <div className="relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] space-y-4">
+      <div
+        className={`relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.55)] ${
+          isMobileMode ? 'p-2.5 space-y-2' : 'p-5 space-y-4'
+        }`}
+      >
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           {/* Main View Tabs */}
-          <div className="flex items-center gap-2 p-1 bg-black/60 rounded-full border border-yellow-500/25 overflow-x-auto">
+          <div className="flex items-center gap-1.5 p-1 bg-black/60 rounded-full border border-yellow-500/25 overflow-x-auto">
             <button
               type="button"
               onClick={() => setActiveTab('netProfit')}
-              className={`py-2 px-4 rounded-full text-xs font-bold transition whitespace-nowrap flex items-center gap-2 ${
+              className={`rounded-full text-xs font-bold transition whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                isMobileMode ? 'py-1.5 px-3' : 'py-2 px-4 gap-2'
+              } ${
                 activeTab === 'netProfit'
                   ? 'bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black shadow-[0_4px_15px_rgba(255,215,0,0.3)]'
                   : 'text-gray-300 hover:text-white'
               }`}
             >
-              <BarChart3 className="w-4 h-4" />
+              <BarChart3 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>{t.expenses.netProfitTab}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('expenses')}
-              className={`py-2 px-4 rounded-full text-xs font-bold transition whitespace-nowrap flex items-center gap-2 ${
+              className={`rounded-full text-xs font-bold transition whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                isMobileMode ? 'py-1.5 px-3' : 'py-2 px-4 gap-2'
+              } ${
                 activeTab === 'expenses'
                   ? 'bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black shadow-[0_4px_15px_rgba(255,215,0,0.3)]'
                   : 'text-gray-300 hover:text-white'
               }`}
             >
-              <Wallet className="w-4 h-4" />
+              <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>{t.expenses.expensesTab}</span>
               <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-black/30 text-[#FFD700] font-mono">
                 {expenses.length}
@@ -649,13 +681,15 @@ export const ExpensesPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('recurring')}
-              className={`py-2 px-4 rounded-full text-xs font-bold transition whitespace-nowrap flex items-center gap-2 ${
+              className={`rounded-full text-xs font-bold transition whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                isMobileMode ? 'py-1.5 px-3' : 'py-2 px-4 gap-2'
+              } ${
                 activeTab === 'recurring'
                   ? 'bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black shadow-[0_4px_15px_rgba(255,215,0,0.3)]'
                   : 'text-gray-300 hover:text-white'
               }`}
             >
-              <Clock className="w-4 h-4" />
+              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>{t.expenses.recurringTab}</span>
               {recurringExpenses.length > 0 && (
                 <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-[#22c55e] font-mono">
@@ -665,29 +699,37 @@ export const ExpensesPage: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+          <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap shrink-0">
             <button
               type="button"
               onClick={handleOpenAddRecurring}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-black/60 hover:bg-black/80 text-[#FFD700] border border-yellow-500/30 font-bold text-xs transition active:scale-95"
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 rounded-full bg-black/60 hover:bg-black/80 text-[#FFD700] border border-yellow-500/30 font-bold text-xs transition active:scale-95 ${
+                isMobileMode ? 'px-3 py-1.5' : 'px-4 py-2'
+              }`}
             >
-              <Clock className="w-4 h-4 text-[#FFD700]" />
+              <Clock className="w-3.5 h-3.5 text-[#FFD700]" />
               <span>{t.expenses.addRecurring}</span>
             </button>
 
             <button
               type="button"
               onClick={handleOpenAddExpense}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-5 py-2 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 hover:from-yellow-400 hover:to-amber-200 text-black font-black text-xs transition active:scale-95 shadow-[0_4px_15px_rgba(255,215,0,0.3)]"
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 hover:from-yellow-400 hover:to-amber-200 text-black font-black text-xs transition active:scale-95 shadow-[0_4px_15px_rgba(255,215,0,0.3)] ${
+                isMobileMode ? 'px-3 py-1.5' : 'px-5 py-2'
+              }`}
             >
-              <Plus className="w-4 h-4 stroke-[3]" />
+              <Plus className="w-3.5 h-3.5 stroke-[3]" />
               <span>{t.expenses.addExpense}</span>
             </button>
           </div>
         </div>
 
         {/* Period Filter (Today, Week, Month, Year, Custom) */}
-        <div className="flex items-center gap-2 flex-wrap overflow-x-auto pt-1">
+        <div
+          className={`flex items-center gap-1.5 overflow-x-auto pt-0.5 ${
+            isMobileMode ? 'flex-nowrap' : 'flex-wrap gap-2 pt-1'
+          }`}
+        >
           {(
             [
               { id: 'today', label: t.expenses.periods.today },
@@ -702,7 +744,9 @@ export const ExpensesPage: React.FC = () => {
               key={p.id}
               type="button"
               onClick={() => setPeriod(p.id)}
-              className={`py-1.5 px-3.5 rounded-full text-xs font-bold transition whitespace-nowrap border ${
+              className={`rounded-full text-xs font-bold transition whitespace-nowrap shrink-0 border ${
+                isMobileMode ? 'py-1 px-3 text-[11px]' : 'py-1.5 px-3.5'
+              } ${
                 period === p.id
                   ? 'bg-yellow-500/20 text-[#FFD700] border-yellow-500/50 shadow-xs'
                   : 'bg-black/50 text-gray-300 border-yellow-500/20 hover:text-white'

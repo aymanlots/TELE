@@ -65,6 +65,18 @@ service cloud.firestore {
         && request.resource.data.storeName.size() > 0;
     }
 
+    // Verify authenticated user is the Platform Super Admin (0618961387 / aissaaimanekhlifi@gmail.com)
+    function isSuperAdmin() {
+      return isAuthenticated() && (
+        (hasShopSession() && shopSessionData().shopPhone == '0618961387')
+        || (request.auth.token.phone_number != null && (
+          request.auth.token.phone_number == '0618961387' ||
+          request.auth.token.phone_number == '+212618961387'
+        ))
+        || (request.auth.token.email != null && request.auth.token.email == 'aissaaimanekhlifi@gmail.com')
+      );
+    }
+
     // Per-UID active shop session binding written on login/unlock & deleted on logout
     match /shop_sessions/{uid} {
       allow read, delete: if isAuthenticated() && request.auth.uid == uid;
@@ -78,38 +90,43 @@ service cloud.firestore {
 
     // Root shops collection: Document ID = normalized shop phone (e.g. shops/0661234567)
     match /shops/{phoneNumber} {
-      // Authenticated metadata lookup for login/registration & licensing checks
-      allow read: if isAuthenticated();
+      // Single shop lookup (for login, registration & licensing checks of that shop)
+      allow get: if isAuthenticated();
 
-      // Allow creating or updating shop metadata with valid storeName
-      allow create, update: if isAuthenticated() && isValidShopData();
+      // Listing ALL shops: STRICTLY restricted to Super Admin (0618961387)
+      allow list: if isAuthenticated() && isSuperAdmin();
 
-      // STRICT PROTECTION: Never allow client-side deletion of shop accounts
-      allow delete: if false;
+      // Creating a new shop (registration) or updating shop metadata
+      allow create: if isAuthenticated() && isValidShopData();
+      allow update: if isAuthenticated() && (matchesShopPhone(phoneNumber) || isSuperAdmin());
+
+      // STRICT PROTECTION: Shop account deletion is exclusively reserved for the Super Admin
+      allow delete: if isAuthenticated() && isSuperAdmin();
 
       // Shop sync subcollections: shops/{phoneNumber}/{subcollection}/{docId}
       match /{subcollection}/{docId} {
-        // OWNER_ONLY_TABLES: strictly Owner only
+        // OWNER_ONLY_TABLES: strictly Owner of this shop OR Super Admin
         allow read, create, update: if isOwnerOnlyCollection(subcollection)
-          && isShopOwner(phoneNumber);
+          && (isShopOwner(phoneNumber) || isSuperAdmin());
 
-        // Shared shop subcollections: authenticated + matching shop phone
+        // Shared shop subcollections: authenticated + matching shop phone OR Super Admin
         allow read: if !isOwnerOnlyCollection(subcollection)
-          && matchesShopPhone(phoneNumber);
+          && (matchesShopPhone(phoneNumber) || isSuperAdmin());
 
         allow create, update: if !isOwnerOnlyCollection(subcollection)
-          && matchesShopPhone(phoneNumber)
+          && (matchesShopPhone(phoneNumber) || isSuperAdmin())
           && (
             subcollection != 'settings'
             || (isShopOwner(phoneNumber) && docId in ['store_settings', 'pos_bundles'])
+            || isSuperAdmin()
           )
           && (
             subcollection != 'repairs'
             || hasValidEncryptedLockCode(request.resource.data)
           );
 
-        // Normal deletes use soft-delete updates (deleted_at); hard delete reserved for Owner wipe ("Start from 0")
-        allow delete: if isShopOwner(phoneNumber);
+        // Normal deletes use soft-delete updates (deleted_at); hard delete reserved for Owner wipe ("Start from 0") or Super Admin
+        allow delete: if isShopOwner(phoneNumber) || isSuperAdmin();
       }
     }
 

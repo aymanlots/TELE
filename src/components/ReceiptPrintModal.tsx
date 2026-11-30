@@ -13,7 +13,13 @@ import {
 import { Sale, RepairOrder, StoreSettings, ReceiptPaperWidth } from '../types';
 import { getStoreSettings, saveStoreSettings } from '../db';
 import { useI18n } from '../i18n';
-import { generateQrCodeDataUrl, printHtmlContent } from '../lib/code128';
+import {
+  generateQrCodeDataUrl,
+  generateInstagramQrDataUrl,
+  formatInstagramHandle,
+  normalizeInstagramUrl,
+  printHtmlContent,
+} from '../lib/code128';
 import { addMonthsClamped } from '../lib/dateUtils';
 import { buildRepairTrackingUrl } from '../lib/whatsapp';
 
@@ -39,7 +45,9 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
   const [paperWidth, setPaperWidth] = useState<ReceiptPaperWidth>('80mm');
   const [receiptLang, setReceiptLang] = useState<'ar' | 'fr'>(language);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [instagramQrDataUrl, setInstagramQrDataUrl] = useState<string>('');
   const receiptContainerRef = useRef<HTMLDivElement | null>(null);
+  const hasAutoPrintedRef = useRef(false);
 
   useEffect(() => {
     setReceiptLang(language);
@@ -57,15 +65,35 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
         setPaperWidth(s.receiptPaperWidth);
       }
 
-      // Generate Warranty / Live Repair Tracking QR Code
+      const hasIg = Boolean(normalizeInstagramUrl(s.instagramUrl));
+      const igPromise = hasIg
+        ? generateInstagramQrDataUrl(s.instagramUrl, 260)
+        : Promise.resolve('');
+
+      // Generate Warranty / Live Repair Tracking QR Code + Instagram QR Code
       if (sale) {
         const qrPayload = sale.bonNumber;
-        const url = await generateQrCodeDataUrl(qrPayload, 160);
-        if (active) setQrDataUrl(url);
+        const [url, igUrl] = await Promise.all([
+          generateQrCodeDataUrl(qrPayload, 160),
+          igPromise,
+        ]);
+        if (active) {
+          setQrDataUrl(url);
+          setInstagramQrDataUrl(igUrl);
+        }
       } else if (repair) {
         const qrPayload = buildRepairTrackingUrl(repair, s.storeName, s.phone, s.shopId);
-        const url = await generateQrCodeDataUrl(qrPayload, 180);
-        if (active) setQrDataUrl(url);
+        const [url, igUrl] = await Promise.all([
+          generateQrCodeDataUrl(qrPayload, 180),
+          igPromise,
+        ]);
+        if (active) {
+          setQrDataUrl(url);
+          setInstagramQrDataUrl(igUrl);
+        }
+      } else {
+        const igUrl = await igPromise;
+        if (active) setInstagramQrDataUrl(igUrl);
       }
     }
 
@@ -136,12 +164,19 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
     printHtmlContent(htmlContent, pageSizeCss);
   };
 
-  // Optional auto-print
   useEffect(() => {
-    if (isOpen && autoPrintOnOpen && settings && qrDataUrl) {
+    if (!isOpen) {
+      hasAutoPrintedRef.current = false;
+    }
+  }, [isOpen]);
+
+  // Optional auto-print (fires once per modal open)
+  useEffect(() => {
+    if (isOpen && autoPrintOnOpen && !hasAutoPrintedRef.current && settings && qrDataUrl) {
+      hasAutoPrintedRef.current = true;
       const timer = setTimeout(() => {
         handleBrowserPrint();
-      }, 250);
+      }, 280);
       return () => clearTimeout(timer);
     }
   }, [isOpen, autoPrintOnOpen, settings, qrDataUrl]);
@@ -177,6 +212,10 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
   const storeIce = settings?.ice?.trim();
   const storeRc = settings?.rc?.trim();
   const storeLogo = settings?.logo;
+  const instagramHandle = formatInstagramHandle(
+    settings?.instagramHandle,
+    settings?.instagramUrl
+  );
 
   const isCompact = paperWidth === '58mm';
   const isThermal = paperWidth === '58mm' || paperWidth === '80mm';
@@ -295,114 +334,371 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
               }}
             >
               {/* 1. STORE HEADER (LOGO, NAME, ADDRESS, PHONE, ICE, RC) */}
-              <div style={{ textAlign: 'center', marginBottom: '6px' }}>
-                {storeLogo && (
-                  <div style={{ marginBottom: '4px' }}>
-                    <img
-                      src={storeLogo}
-                      alt={storeName}
-                      style={{
-                        maxHeight: isCompact ? '44px' : isThermal ? '54px' : '70px',
-                        maxWidth: '80%',
-                        objectFit: 'contain',
-                        margin: '0 auto',
-                        display: 'block',
-                      }}
-                    />
-                  </div>
-                )}
-
+              {!isThermal ? (
                 <div
+                  dir="ltr"
                   style={{
-                    fontSize: isCompact ? '15px' : isThermal ? '17px' : '22px',
-                    fontWeight: 800,
-                    letterSpacing: '-0.01em',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '15px',
+                    gap: '20px',
+                    backgroundColor: '#FFFFFF',
+                    borderBottom: '2px solid #000000',
+                    marginBottom: '12px',
+                    overflow: 'hidden',
+                    boxSizing: 'border-box',
+                    width: '100%',
+                    maxWidth: '100%',
+                    pageBreakInside: 'avoid',
                   }}
                 >
-                  {storeName}
+                  <div
+                    dir={dir}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      textAlign: isAr ? 'right' : 'left',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '28px',
+                        fontWeight: 900,
+                        letterSpacing: '-0.02em',
+                        color: '#000000',
+                        lineHeight: 1.1,
+                      }}
+                    >
+                      {storeName}
+                    </div>
+
+                    <div
+                      style={{
+                        width: '54px',
+                        height: '3px',
+                        background: 'linear-gradient(90deg, #D4AF37 0%, #D4AF37 65%, #000000 65%, #000000 100%)',
+                        marginTop: '6px',
+                        marginBottom: '7px',
+                        marginInlineStart: isAr ? 'auto' : '0',
+                      }}
+                    />
+
+                    {storeSubtitle && (
+                      <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '2px' }}>
+                        {storeSubtitle}
+                      </div>
+                    )}
+
+                    {(storeAddress || storePhone) && (
+                      <div style={{ fontSize: '11px', color: '#374151', lineHeight: 1.4 }}>
+                        {storeAddress && <span>{storeAddress}</span>}
+                        {storeAddress && storePhone && <span> | </span>}
+                        {storePhone && (
+                          <span dir="ltr" style={{ fontWeight: 700, fontFamily: 'monospace' }}>
+                            Tél: {storePhone}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {(storeIce || storeRc) && (
+                      <div
+                        style={{
+                          fontSize: '10px',
+                          fontFamily: 'monospace',
+                          marginTop: '2px',
+                          fontWeight: 600,
+                          color: '#4b5563',
+                        }}
+                      >
+                        {storeIce && <span>ICE: {storeIce}</span>}
+                        {storeIce && storeRc && <span> · </span>}
+                        {storeRc && <span>RC: {storeRc}</span>}
+                      </div>
+                    )}
+                  </div>
+
+                  {storeLogo && (
+                    <div
+                      style={{
+                        width: '90px',
+                        height: '90px',
+                        minWidth: '90px',
+                        maxWidth: '90px',
+                        maxHeight: '90px',
+                        flexShrink: 0,
+                        padding: '4px',
+                        border: '1px solid #e5e7eb',
+                        borderRadius: '8px',
+                        backgroundColor: '#FFFFFF',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        overflow: 'hidden',
+                        boxSizing: 'border-box',
+                      }}
+                    >
+                      <img
+                        src={storeLogo}
+                        alt={storeName}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          maxWidth: '100%',
+                          maxHeight: '100%',
+                          objectFit: 'contain',
+                          display: 'block',
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
+              ) : (
+                <div style={{ textAlign: 'center', marginBottom: '6px' }}>
+                  {storeLogo && (
+                    <div
+                      style={{
+                        width: isCompact ? '44px' : '54px',
+                        height: isCompact ? '44px' : '54px',
+                        maxWidth: '100%',
+                        margin: '0 auto 4px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        overflow: 'hidden',
+                        boxSizing: 'border-box',
+                      }}
+                    >
+                      <img
+                        src={storeLogo}
+                        alt={storeName}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          maxWidth: '100%',
+                          maxHeight: '100%',
+                          objectFit: 'contain',
+                          display: 'block',
+                        }}
+                      />
+                    </div>
+                  )}
 
-                {storeSubtitle && (
-                  <div style={{ fontSize: isCompact ? '10px' : '11px', fontWeight: 600 }}>
-                    {storeSubtitle}
-                  </div>
-                )}
-
-                {storeAddress && (
-                  <div style={{ fontSize: isCompact ? '9.5px' : '10.5px', marginTop: '2px' }}>
-                    {storeAddress}
-                  </div>
-                )}
-
-                {storePhone && (
                   <div
                     style={{
-                      fontSize: isCompact ? '10.5px' : '11.5px',
-                      fontWeight: 700,
-                      fontFamily: 'monospace',
-                      marginTop: '1px',
-                    }}
-                    dir="ltr"
-                  >
-                    Tél: {storePhone}
-                  </div>
-                )}
-
-                {(storeIce || storeRc) && (
-                  <div
-                    style={{
-                      fontSize: isCompact ? '9px' : '10px',
-                      fontFamily: 'monospace',
-                      marginTop: '2px',
-                      fontWeight: 600,
+                      fontSize: isCompact ? '15px' : '17px',
+                      fontWeight: 800,
+                      letterSpacing: '-0.01em',
                     }}
                   >
-                    {storeIce && <span>ICE: {storeIce}</span>}
-                    {storeIce && storeRc && <span> · </span>}
-                    {storeRc && <span>RC: {storeRc}</span>}
+                    {storeName}
                   </div>
-                )}
-              </div>
 
-              {/* Thin light-grey separator */}
-              <div
-                style={{
-                  borderTop: '1px solid #e5e7eb',
-                  margin: '8px 0',
-                }}
-              />
+                  {storeSubtitle && (
+                    <div style={{ fontSize: isCompact ? '10px' : '11px', fontWeight: 600 }}>
+                      {storeSubtitle}
+                    </div>
+                  )}
+
+                  {storeAddress && (
+                    <div style={{ fontSize: isCompact ? '9.5px' : '10.5px', marginTop: '2px' }}>
+                      {storeAddress}
+                    </div>
+                  )}
+
+                  {storePhone && (
+                    <div
+                      style={{
+                        fontSize: isCompact ? '10.5px' : '11.5px',
+                        fontWeight: 700,
+                        fontFamily: 'monospace',
+                        marginTop: '1px',
+                      }}
+                      dir="ltr"
+                    >
+                      Tél: {storePhone}
+                    </div>
+                  )}
+
+                  {(storeIce || storeRc) && (
+                    <div
+                      style={{
+                        fontSize: isCompact ? '9px' : '10px',
+                        fontFamily: 'monospace',
+                        marginTop: '2px',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {storeIce && <span>ICE: {storeIce}</span>}
+                      {storeIce && storeRc && <span> · </span>}
+                      {storeRc && <span>RC: {storeRc}</span>}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Thin light-grey separator (thermal only, A4 header already has 2px solid black border-bottom) */}
+              {isThermal && (
+                <div
+                  style={{
+                    borderTop: '1px solid #e5e7eb',
+                    margin: '8px 0',
+                  }}
+                />
+              )}
 
               {/* 2. RECEIPT TYPE & META */}
               {sale && (
                 <>
-                  <div style={{ textAlign: 'center', marginBottom: '6px' }}>
+                  {!isThermal ? (
                     <div
                       style={{
-                        fontSize: isCompact ? '12px' : '14px',
-                        fontWeight: 800,
-                        textTransform: 'uppercase',
-                        color: '#111827',
+                        padding: '10px 12px',
+                        border: '1px solid #e5e7eb',
+                        backgroundColor: '#f9fafb',
+                        borderRadius: '6px',
+                        marginBottom: '8px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px',
                       }}
                     >
-                      {isAr ? 'وصل بيع / فاتورة' : 'BON DE VENTE'}
+                      {/* Ligne 1 : BON DE VENTE N° à gauche | Règlement à droite */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '20px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: '13px',
+                            fontWeight: 800,
+                            color: '#111827',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {isAr
+                            ? `وصل بيع رقم: ${sale.bonNumber}`
+                            : `BON DE VENTE N° : ${sale.bonNumber}`}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: '11.5px',
+                            fontWeight: 600,
+                            color: '#374151',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {isAr
+                            ? `الأداء: ${
+                                sale.paymentType === 'credit'
+                                  ? 'كريدي'
+                                  : sale.paymentType === 'installment'
+                                  ? 'أقساط'
+                                  : 'نقداً (كاش)'
+                              }`
+                            : `Règlement : ${
+                                sale.paymentType === 'credit'
+                                  ? 'À Crédit'
+                                  : sale.paymentType === 'installment'
+                                  ? 'Facilité (Échéances)'
+                                  : 'Espèces (Comptant)'
+                              }`}
+                        </div>
+                      </div>
+
+                      {/* Ligne 2 : Date d'émission à gauche | Statut à droite */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '20px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: '11.5px',
+                            color: '#4b5563',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {isAr
+                            ? `تاريخ الإصدار: ${sale.date}`
+                            : `Date d'émission : ${sale.date}`}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: '11.5px',
+                            fontWeight: 800,
+                            color: sale.status === 'returned' ? '#b91c1c' : '#166534',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {isAr
+                            ? `الحالة: ${
+                                sale.status === 'returned'
+                                  ? 'مسترجع'
+                                  : sale.status === 'partially_returned'
+                                  ? 'استرجاع جزئي'
+                                  : 'مؤكد'
+                              }`
+                            : `Statut : ${
+                                sale.status === 'returned'
+                                  ? 'RETOURNÉ'
+                                  : sale.status === 'partially_returned'
+                                  ? 'PARTIELLEMENT RETOURNÉ'
+                                  : 'VALIDÉ'
+                              }`}
+                        </div>
+                      </div>
                     </div>
-                    <div
-                      style={{
-                        fontSize: isCompact ? '12px' : '13px',
-                        fontFamily: 'monospace',
-                        fontWeight: 800,
-                        color: '#374151',
-                      }}
-                    >
-                      N° {sale.bonNumber}
+                  ) : (
+                    <div style={{ textAlign: 'center', marginBottom: '6px' }}>
+                      <div
+                        style={{
+                          fontSize: isCompact ? '12px' : '14px',
+                          fontWeight: 800,
+                          textTransform: 'uppercase',
+                          color: '#111827',
+                        }}
+                      >
+                        {isAr ? 'وصل بيع / فاتورة' : 'BON DE VENTE'}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: isCompact ? '12px' : '13px',
+                          fontFamily: 'monospace',
+                          fontWeight: 800,
+                          color: '#374151',
+                        }}
+                      >
+                        N° {sale.bonNumber}
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   <div style={{ fontSize: isCompact ? '10px' : '11px', marginBottom: '6px', color: '#1f2937' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: '#4b5563' }}>{isAr ? 'التاريخ:' : 'Date:'}</span>
-                      <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{sale.date}</span>
-                    </div>
+                    {isThermal && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span style={{ color: '#4b5563' }}>{isAr ? 'التاريخ:' : 'Date:'}</span>
+                        <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{sale.date}</span>
+                      </div>
+                    )}
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span style={{ color: '#4b5563' }}>{isAr ? 'الزبون:' : 'Client:'}</span>
                       <span style={{ fontWeight: 700 }}>{sale.customerName}</span>
@@ -450,7 +746,7 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
                           }}
                         >
                           <td style={{ padding: '4px 0', verticalAlign: 'top', color: '#111827' }}>
-                            <div style={{ fontWeight: 700 }}>{item.name}</div>
+                            <div style={{ fontWeight: 700, fontSize: '14px' }}>{item.name}</div>
                             {item.imei && (
                               <div
                                 style={{
@@ -708,43 +1004,92 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
               )}
 
               {/* 6. QR CODE & FOOTER */}
-              {qrDataUrl && (
-                <div style={{ textAlign: 'center', marginTop: '8px' }}>
-                  <img
-                    src={qrDataUrl}
-                    alt="QR Code"
-                    style={{
-                      width: isCompact ? '76px' : '90px',
-                      height: isCompact ? '76px' : '90px',
-                      margin: '0 auto',
-                      display: 'block',
-                    }}
-                  />
+              {sale && instagramQrDataUrl ? (
+                <div style={{ textAlign: 'center', marginTop: '10px', pageBreakInside: 'avoid' }}>
                   <div
                     style={{
-                      fontFamily: 'monospace',
-                      fontSize: '9px',
-                      fontWeight: 700,
-                      marginTop: '2px',
+                      display: 'inline-block',
+                      padding: isCompact ? '4px 6px' : '6px 10px',
+                      border: '1px solid #e5e7eb',
+                      borderRadius: '8px',
+                      backgroundColor: '#ffffff',
                     }}
                   >
-                    {sale ? sale.bonNumber : repair?.repairNumber}
-                  </div>
-                  {repair && (
+                    <img
+                      src={instagramQrDataUrl}
+                      alt="QR Instagram"
+                      style={{
+                        width: isCompact ? '74px' : isThermal ? '88px' : '96px',
+                        height: isCompact ? '74px' : isThermal ? '88px' : '96px',
+                        margin: '0 auto',
+                        display: 'block',
+                      }}
+                    />
+                    {instagramHandle && (
+                      <div
+                        dir="ltr"
+                        style={{
+                          fontFamily: 'monospace',
+                          fontSize: isCompact ? '9.5px' : '10.5px',
+                          fontWeight: 800,
+                          color: '#111827',
+                          marginTop: '3px',
+                        }}
+                      >
+                        {instagramHandle}
+                      </div>
+                    )}
                     <div
                       style={{
-                        fontSize: '8.5px',
+                        fontSize: isCompact ? '8px' : '8.5px',
+                        fontWeight: 600,
+                        color: '#4b5563',
+                        marginTop: '1px',
+                      }}
+                    >
+                      {isAr ? 'تابعونا على إنستغرام' : 'Suivez-nous sur Instagram'}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                qrDataUrl && (
+                  <div style={{ textAlign: 'center', marginTop: '8px' }}>
+                    <img
+                      src={qrDataUrl}
+                      alt="QR Code"
+                      style={{
+                        width: isCompact ? '76px' : '90px',
+                        height: isCompact ? '76px' : '90px',
+                        margin: '0 auto',
+                        display: 'block',
+                      }}
+                    />
+                    <div
+                      style={{
+                        fontFamily: 'monospace',
+                        fontSize: '9px',
                         fontWeight: 700,
-                        color: '#374151',
                         marginTop: '2px',
                       }}
                     >
-                      {isAr
-                        ? 'امسح QR لمتابعة حالة الإصلاح مباشرة من هاتفك'
-                        : 'Scannez ce QR pour suivre votre réparation en direct'}
+                      {sale ? sale.bonNumber : repair?.repairNumber}
                     </div>
-                  )}
-                </div>
+                    {repair && (
+                      <div
+                        style={{
+                          fontSize: '8.5px',
+                          fontWeight: 700,
+                          color: '#374151',
+                          marginTop: '2px',
+                        }}
+                      >
+                        {isAr
+                          ? 'امسح QR لمتابعة حالة الإصلاح مباشرة من هاتفك'
+                          : 'Scannez ce QR pour suivre votre réparation en direct'}
+                      </div>
+                    )}
+                  </div>
+                )
               )}
 
               <div

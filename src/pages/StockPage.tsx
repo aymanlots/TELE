@@ -21,6 +21,8 @@ import {
   Minus,
   ChevronDown,
   ChevronUp,
+  Printer,
+  ArrowUpDown,
 } from 'lucide-react';
 import {
   db,
@@ -45,13 +47,24 @@ import { useAccessAuth } from '../lib/accessAuth';
 import { getMoroccoDateString } from '../lib/dateUtils';
 import { ScanButton } from '../components/ScanButton';
 import { StickerPrintModal } from '../components/StickerPrintModal';
+import { BarcodeInventoryModal } from '../components/BarcodeInventoryModal';
 import { UsedPhoneTradeInModal, printUsedPhoneContractHtml } from '../components/UsedPhoneTradeInModal';
 import { GlassKpiCard, GoldInventoryBox3D } from '../components/GoldenGlassUI';
+import { printStockCatalogReport } from '../lib/printer';
 
 interface StockPageProps {
   initialSearch?: string;
   initialAction?: 'add';
 }
+
+type StockSortOption =
+  | 'name_asc'
+  | 'name_desc'
+  | 'stock_desc'
+  | 'stock_asc'
+  | 'price_desc'
+  | 'price_asc'
+  | 'newest';
 
 export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialAction }) => {
   const { t, language } = useI18n();
@@ -63,7 +76,14 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
   const [search, setSearch] = useState(initialSearch || '');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('table');
-  const [visibleCount, setVisibleCount] = useState(24);
+  const [visibleCount, setVisibleCount] = useState(() => (isMobileMode ? 36 : 24));
+  const [mobileGridCols, setMobileGridCols] = useState<2 | 3 | 4 | 5 | 6>(3);
+  const [sortBy, setSortBy] = useState<StockSortOption>('name_asc');
+  const [isSortMenuOpen, setIsSortMenuOpen] = useState(false);
+  const [showOutOfStockSection, setShowOutOfStockSection] = useState(true);
+  const sortMenuRef = useRef<HTMLDivElement | null>(null);
+  const [showMobileFinancials, setShowMobileFinancials] = useState(false);
+  const [quickMobileProduct, setQuickMobileProduct] = useState<Product | null>(null);
 
   // Modals state
   const [isEditModalOpen, setIsEditModalOpen] = useState(initialAction === 'add');
@@ -72,8 +92,6 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
   const [deleteProductId, setDeleteProductId] = useState<number | null>(null);
   const [isTradeInModalOpen, setIsTradeInModalOpen] = useState(false);
   const [isInventoryModalOpen, setIsInventoryModalOpen] = useState(false);
-  const [inventoryCounts, setInventoryCounts] = useState<Record<number, number>>({});
-  const [inventoryReason, setInventoryReason] = useState('Inventaire physique magasin');
   const [stickerModalState, setStickerModalState] = useState<{
     isOpen: boolean;
     product?: Product | null;
@@ -133,6 +151,17 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
     useLiveQuery(async () => {
       return await db.stockMovements.toArray();
     }, []) || [];
+
+  useEffect(() => {
+    if (!isSortMenuOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target as Node)) {
+        setIsSortMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [isSortMenuOpen]);
 
   useEffect(() => {
     if (initialSearch) {
@@ -449,30 +478,19 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
     }
   };
 
-  // Apply Physical Inventory Counts (Partie 3 #8)
-  const handleApplyInventoryCounts = async () => {
+  // Print current stock sheet using store paper width (58mm / 80mm / A4)
+  const handlePrintStockList = async () => {
     try {
-      let adjustedCount = 0;
-      for (const [idStr, countedQty] of Object.entries(inventoryCounts)) {
-        const prodId = Number(idStr);
-        const prod = products.find((p) => p.id === prodId);
-        if (prod && prod.category !== 'phone' && prod.quantity !== countedQty) {
-          await adjustProductStockTransaction({
-            productId: prodId,
-            newQuantity: countedQty,
-            reason: inventoryReason || 'Inventaire physique',
-          });
-          adjustedCount++;
-        }
-      }
-      success(
-        isAr
-          ? `تم تحديث الجرد الفعلي (${adjustedCount} منتجات معدلة).`
-          : `Inventaire physique validé (${adjustedCount} produit(s) ajusté(s)).`
-      );
-      setIsInventoryModalOpen(false);
+      const s = await getStoreSettings();
+      await printStockCatalogReport({
+        settings: s,
+        paperWidth: s.receiptPaperWidth || '80mm',
+        language,
+        products: sortedProducts,
+        canViewCostPrice: can('view_cost_price'),
+      });
     } catch (err: any) {
-      error(err.message || "Erreur lors de l'inventaire.");
+      error(err?.message || (isAr ? 'تعذر طباعة لائحة المخزون.' : 'Erreur impression du stock.'));
     }
   };
 
@@ -493,7 +511,7 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
     }
   };
 
-  // Filtering
+  // Filtering & Sorting (Default: Name A->Z, with Out-of-Stock separated cleanly at the bottom)
   const filteredProducts = products.filter((p) => {
     const matchesCategory = selectedCategory === 'all' || p.category === selectedCategory;
     const q = search.toLowerCase().trim();
@@ -505,7 +523,99 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
     return matchesCategory && matchesSearch;
   });
 
-  const paginatedProducts = filteredProducts.slice(0, visibleCount);
+  const compareProducts = (a: Product, b: Product): number => {
+    const nameA = (a.name || '').trim();
+    const nameB = (b.name || '').trim();
+    switch (sortBy) {
+      case 'name_asc':
+        return nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: 'base' });
+      case 'name_desc':
+        return nameB.localeCompare(nameA, undefined, { numeric: true, sensitivity: 'base' });
+      case 'stock_desc':
+        return (b.quantity || 0) - (a.quantity || 0) || nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: 'base' });
+      case 'stock_asc':
+        return (a.quantity || 0) - (b.quantity || 0) || nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: 'base' });
+      case 'price_desc':
+        return (b.retailPrice || 0) - (a.retailPrice || 0) || nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: 'base' });
+      case 'price_asc':
+        return (a.retailPrice || 0) - (b.retailPrice || 0) || nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: 'base' });
+      case 'newest':
+        return (b.createdAt || '').localeCompare(a.createdAt || '') || (b.id || 0) - (a.id || 0);
+      default:
+        return nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: 'base' });
+    }
+  };
+
+  const inStockSorted = [...filteredProducts.filter((p) => (p.quantity || 0) > 0)].sort(compareProducts);
+  const outOfStockSorted = [...filteredProducts.filter((p) => (p.quantity || 0) <= 0)].sort(compareProducts);
+  const sortedProducts = [...inStockSorted, ...outOfStockSorted];
+  const paginatedProducts = inStockSorted.slice(0, visibleCount);
+
+  const sortOptions: { id: StockSortOption; shortLabel: string; label: string }[] = [
+    { id: 'name_asc', shortLabel: isAr ? 'الاسم' : 'Nom', label: isAr ? 'الاسم (أ ← ي)' : 'Nom (A → Z)' },
+    { id: 'name_desc', shortLabel: isAr ? 'الاسم ↓' : 'Nom ↓', label: isAr ? 'الاسم (ي ← أ)' : 'Nom (Z → A)' },
+    { id: 'stock_desc', shortLabel: isAr ? 'الأكثر ستوك' : 'Stock +', label: isAr ? 'الكمية: الأكثر أولاً' : 'Stock (Plus → Moins)' },
+    { id: 'stock_asc', shortLabel: isAr ? 'الأقل ستوك' : 'Stock -', label: isAr ? 'الكمية: الأقل أولاً' : 'Stock (Moins → Plus)' },
+    { id: 'price_desc', shortLabel: isAr ? 'الأغلى' : 'Prix +', label: isAr ? 'الثمن: الأغلى أولاً' : 'Prix (Plus cher → Moins)' },
+    { id: 'price_asc', shortLabel: isAr ? 'الأرخص' : 'Prix -', label: isAr ? 'الثمن: الأرخص أولاً' : 'Prix (Moins cher → Plus)' },
+    { id: 'newest', shortLabel: isAr ? 'الأحدث' : 'Récent', label: isAr ? 'الأحدث إضافة' : 'Plus récents' },
+  ];
+  const currentSortOption = sortOptions.find((o) => o.id === sortBy) || sortOptions[0];
+
+  const renderSortDropdown = (compact: boolean = false) => (
+    <div ref={sortMenuRef} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setIsSortMenuOpen((prev) => !prev)}
+        className={`flex items-center gap-1 rounded-lg border transition cursor-pointer whitespace-nowrap ${
+          compact
+            ? 'px-2 py-1 text-[10px] font-black bg-black/60 border-amber-500/30 text-[#FFD700] hover:bg-black/80'
+            : 'px-3 py-1.5 rounded-full text-xs font-bold bg-black/60 border-yellow-500/25 text-gray-200 hover:border-yellow-500/50 hover:text-[#FFD700]'
+        }`}
+        title={isAr ? 'ترتيب المنتجات' : 'Trier les produits'}
+      >
+        <ArrowUpDown className="w-3 h-3 text-[#FFD700] shrink-0" />
+        <span>{compact ? currentSortOption.shortLabel : `${isAr ? 'ترتيب:' : 'Tri:'} ${currentSortOption.shortLabel}`}</span>
+      </button>
+
+      {isSortMenuOpen && (
+        <div
+          className="absolute end-0 top-full mt-1.5 z-50 w-52 rounded-xl bg-neutral-950/95 backdrop-blur-xl border border-amber-500/40 shadow-[0_12px_32px_rgba(0,0,0,0.75)] p-1.5 space-y-0.5 text-xs"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="px-2.5 py-1 text-[10px] font-bold text-neutral-400 border-b border-neutral-800 mb-1">
+            {isAr ? 'ترتيب المخزون حسب:' : 'Trier le stock par :'}
+          </div>
+          {sortOptions.map((opt) => {
+            const active = sortBy === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setSortBy(opt.id);
+                  setIsSortMenuOpen(false);
+                }}
+                className={`w-full px-2.5 py-2 rounded-lg text-start flex items-center justify-between gap-2 transition cursor-pointer ${
+                  active
+                    ? 'bg-amber-400 text-neutral-950 font-black'
+                    : 'text-neutral-200 hover:bg-white/10 font-medium'
+                }`}
+              >
+                <span>{opt.label}</span>
+                {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+              </button>
+            );
+          })}
+          <div className="px-2.5 pt-1.5 pb-1 mt-1 border-t border-neutral-800 text-[10px] text-amber-300/80">
+            {isAr
+              ? 'السلع النافذة (0) تنزل أوتوماتيكياً للأسفل.'
+              : 'Ruptures (0) placées en bas.'}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   // Quantity Badge styling using configurable minAlertQty (Partie 1 #12)
   const getQuantityBadge = (qty: number, minAlertQty: number = 5) => {
@@ -536,9 +646,112 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
   const lowStockCount = products.filter((p) => (p.quantity || 0) <= (p.minAlertQty ?? 5)).length;
 
   return (
-    <div className="space-y-4">
-      {/* 3 Top 3D Gold KPI Cards — Financial for Admin, Operational Stock Counts Only for Worker */}
-      {can('view_cost_price') ? (
+    <div className={isMobileMode ? 'space-y-2.5' : 'space-y-4'}>
+      {/* Mobile Mode: Compact 1-Line Stock Summary (No giant KPI cards blocking products!) */}
+      {isMobileMode ? (
+        <div className="space-y-1.5">
+          <div className="px-2.5 py-2 rounded-xl bg-black/45 backdrop-blur-md border border-amber-500/30 text-xs space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Boxes className="w-4 h-4 text-[#FFD700] shrink-0" />
+                <span className="font-black text-white truncate">
+                  {filteredProducts.length} {isAr ? 'صنف' : 'SKU'}
+                </span>
+                <span className="text-neutral-500">•</span>
+                <span className="font-mono font-bold text-[#FFD700] shrink-0">
+                  {totalStockUnits} {isAr ? 'قطعة' : 'pcs'}
+                </span>
+                {lowStockCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/35 text-[10px] font-bold shrink-0">
+                    {lowStockCount} {isAr ? 'ناقص' : 'bas'}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {renderSortDropdown(true)}
+                {can('view_cost_price') && (
+                  <button
+                    type="button"
+                    onClick={() => setShowMobileFinancials((prev) => !prev)}
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-400/15 border border-amber-400/30 text-[#FFD700] text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    <span>{isAr ? 'القيمة' : 'Valeur'}</span>
+                    {showMobileFinancials ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Mobile Grid Density Switcher: 2× / 3× (with photos) and 4× / 5× / 6× (compact no-photo) */}
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-amber-500/20">
+              <span className="text-[10px] text-neutral-400 font-semibold shrink-0">
+                {mobileGridCols >= 4
+                  ? isAr
+                    ? 'عرض مصغر (بلا تصاور):'
+                    : 'Compact (sans photos) :'
+                  : isAr
+                  ? 'حجم المربعات:'
+                  : 'Grille :'}
+              </span>
+              <div className="flex items-center bg-black/65 p-0.5 rounded-lg border border-amber-500/30 text-[10px] font-black gap-0.5">
+                {([2, 3, 4, 5, 6] as const).map((cols) => (
+                  <button
+                    key={cols}
+                    type="button"
+                    onClick={() => {
+                      setMobileGridCols(cols);
+                      if (cols >= 4 && visibleCount < 60) {
+                        setVisibleCount(60);
+                      }
+                    }}
+                    className={`px-2 py-1 rounded-md transition cursor-pointer tabular-nums ${
+                      mobileGridCols === cols
+                        ? 'bg-amber-400 text-black shadow-xs'
+                        : 'text-gray-300 hover:text-white'
+                    }`}
+                    title={
+                      cols >= 4
+                        ? isAr
+                          ? `${cols} في الصف (مضغوط بدون صور)`
+                          : `${cols} par ligne (sans photos)`
+                        : isAr
+                        ? `${cols} مربعات في الصف`
+                        : `${cols} par ligne`
+                    }
+                  >
+                    {cols}×
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {showMobileFinancials && can('view_cost_price') && (
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="p-2.5 rounded-xl bg-black/55 border border-amber-500/30">
+                <div className="text-[10px] text-neutral-400">
+                  {isAr ? 'قيمة الشراء' : 'Valeur Achat'}
+                </div>
+                <div className="font-mono font-black text-[#FFD700] mt-0.5">
+                  {formatMAD(totalStockCost, language)}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-black/55 border border-emerald-500/30">
+                <div className="text-[10px] text-neutral-400">
+                  {isAr ? 'قيمة البيع' : 'Valeur Vente'}
+                </div>
+                <div className="font-mono font-black text-emerald-400 mt-0.5">
+                  {formatMAD(totalStockRetail, language)}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : can('view_cost_price') ? (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <GlassKpiCard
             title={language === 'ar' ? 'قيمة المخزون بسعر الشراء' : 'Valeur Stock (Achat)'}
@@ -597,13 +810,17 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
       )}
 
       {/* Filter, Search & Actions Glass Bar */}
-      <div className="relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] space-y-4">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Search + Camera Scan */}
-          <div className="flex items-center gap-2 w-full lg:w-96">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[#FFD700] absolute start-3.5 top-1/2 -translate-y-1/2" />
+      <div
+        className={`relative bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.55)] ${
+          isMobileMode ? 'p-2.5 space-y-2' : 'p-5 space-y-4'
+        }`}
+      >
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] rounded-t-2xl bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          {/* Search + Camera Scan (+ Quick Add on Mobile) */}
+          <div className="flex items-center gap-1.5 w-full lg:w-96">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-[#FFD700] absolute start-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
@@ -618,95 +835,127 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
                   }
                 }}
                 placeholder={language === 'ar' ? 'ابحث أو امسح الباركود / IMEI...' : 'Nom, IMEI, code-barres...'}
-                className="w-full bg-black/60 border border-yellow-500/25 rounded-full ps-10 pe-4 py-2.5 text-xs text-white placeholder-gray-400 focus:outline-hidden focus:border-[#FFD700]"
+                className={`w-full bg-black/60 border border-yellow-500/25 rounded-full ps-9 pe-3 text-xs text-white placeholder-gray-400 focus:outline-hidden focus:border-[#FFD700] ${
+                  isMobileMode ? 'py-2' : 'py-2.5'
+                }`}
               />
             </div>
             <ScanButton
               onScan={handleStockCodeScan}
               mode="any"
               variant="compact"
-              label={language === 'ar' ? '📷 مسح' : '📷 Scanner'}
+              label={language === 'ar' ? '📷 مسح' : '📷 Scan'}
             />
+            {isMobileMode && (
+              <button
+                type="button"
+                onClick={handleOpenAdd}
+                className="flex items-center justify-center gap-1 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black px-3 py-2 text-xs shrink-0 shadow-md active:scale-95"
+              >
+                <Plus className="w-4 h-4 stroke-[3]" />
+                <span>{isAr ? 'جديد' : 'Ajout'}</span>
+              </button>
+            )}
           </div>
 
           {/* Action Buttons */}
-          <div className={`flex flex-wrap items-center gap-2 ${isMobileMode ? 'w-full' : 'shrink-0'}`}>
+          <div
+            className={`flex items-center gap-1.5 ${
+              isMobileMode ? 'w-full flex-nowrap overflow-x-auto pb-0.5' : 'flex-wrap shrink-0'
+            }`}
+          >
             {!isMobileMode && (
-              <div className="flex items-center bg-black/60 p-1 rounded-full border border-yellow-500/25">
-                <button
-                  onClick={() => setViewMode('table')}
-                  className={`p-1.5 rounded-full transition ${
-                    viewMode === 'table'
-                      ? 'bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black'
-                      : 'text-gray-400 hover:text-white'
-                  }`}
-                  title="Vue Tableau"
-                >
-                  <List className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => setViewMode('grid')}
-                  className={`p-1.5 rounded-full transition ${
-                    viewMode === 'grid'
-                      ? 'bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black'
-                      : 'text-gray-400 hover:text-white'
-                  }`}
-                  title="Vue Grille"
-                >
-                  <LayoutGrid className="w-4 h-4" />
-                </button>
-              </div>
+              <>
+                {renderSortDropdown(false)}
+                <div className="flex items-center bg-black/60 p-1 rounded-full border border-yellow-500/25">
+                  <button
+                    onClick={() => setViewMode('table')}
+                    className={`p-1.5 rounded-full transition ${
+                      viewMode === 'table'
+                        ? 'bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black'
+                        : 'text-gray-400 hover:text-white'
+                    }`}
+                    title="Vue Tableau"
+                  >
+                    <List className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => setViewMode('grid')}
+                    className={`p-1.5 rounded-full transition ${
+                      viewMode === 'grid'
+                        ? 'bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black'
+                        : 'text-gray-400 hover:text-white'
+                    }`}
+                    title="Vue Grille"
+                  >
+                    <LayoutGrid className="w-4 h-4" />
+                  </button>
+                </div>
+              </>
             )}
 
             <button
               type="button"
               onClick={() => setIsTradeInModalOpen(true)}
-              className="flex items-center justify-center gap-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-[#22c55e] border border-emerald-500/30 font-bold transition px-3.5 py-2 text-xs cursor-pointer"
+              className={`flex items-center justify-center gap-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-[#22c55e] border border-emerald-500/30 font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                isMobileMode ? 'px-2.5 py-1.5 text-[11px]' : 'px-3.5 py-2 text-xs'
+              }`}
             >
-              <RefreshCw className="w-4 h-4" />
-              <span>{isAr ? 'شراء هاتف مستعمل (La Reprise)' : 'Reprise Occasion'}</span>
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>{isMobileMode ? (isAr ? 'مستعمل (Reprise)' : 'Reprise') : isAr ? 'شراء هاتف مستعمل (La Reprise)' : 'Reprise Occasion'}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                const initialMap: Record<number, number> = {};
-                products.forEach((p) => {
-                  if (p.id && p.category !== 'phone') initialMap[p.id] = p.quantity;
-                });
-                setInventoryCounts(initialMap);
-                setIsInventoryModalOpen(true);
-              }}
-              className="flex items-center justify-center gap-1.5 rounded-full bg-black/60 hover:bg-black/80 text-gray-200 border border-yellow-500/25 font-bold transition px-3.5 py-2 text-xs cursor-pointer"
+              onClick={() => setIsInventoryModalOpen(true)}
+              className={`flex items-center justify-center gap-1.5 rounded-full bg-black/60 hover:bg-black/80 text-gray-200 border border-yellow-500/25 font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                isMobileMode ? 'px-2.5 py-1.5 text-[11px]' : 'px-3.5 py-2 text-xs'
+              }`}
             >
-              <ClipboardCheck className="w-4 h-4 text-[#FFD700]" />
-              <span>{isAr ? 'الجرد الفعلي' : 'Inventaire'}</span>
+              <ClipboardCheck className="w-3.5 h-3.5 text-[#FFD700]" />
+              <span>{isMobileMode ? (isAr ? 'جرد سريع' : 'Inventaire') : isAr ? 'جرد سريع بالباركود' : 'Inventaire Code-Barres'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePrintStockList}
+              className={`flex items-center justify-center gap-1.5 rounded-full bg-black/60 hover:bg-black/80 text-gray-200 border border-yellow-500/25 font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                isMobileMode ? 'px-2.5 py-1.5 text-[11px]' : 'px-3.5 py-2 text-xs'
+              }`}
+              title={isAr ? 'طباعة لائحة المخزون بالطابعة' : 'Imprimer l’état du stock'}
+            >
+              <Printer className="w-3.5 h-3.5 text-[#FFD700]" />
+              <span>{isMobileMode ? (isAr ? 'طباعة' : 'Imprimer') : isAr ? 'طباعة المخزون' : 'Imprimer Stock'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setStickerModalState({ isOpen: true, product: null })}
-              className="flex items-center justify-center gap-1.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 text-[#FFD700] border border-yellow-500/35 font-bold transition px-3.5 py-2 text-xs cursor-pointer"
+              className={`flex items-center justify-center gap-1.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 text-[#FFD700] border border-yellow-500/35 font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                isMobileMode ? 'px-2.5 py-1.5 text-[11px]' : 'px-3.5 py-2 text-xs'
+              }`}
             >
-              <QrCode className="w-4 h-4" />
-              <span>{language === 'ar' ? 'ملصقات QR والباركود' : 'Étiquettes QR & Code-Barres'}</span>
+              <QrCode className="w-3.5 h-3.5" />
+              <span>{isMobileMode ? 'QR' : language === 'ar' ? 'ملصقات QR والباركود' : 'Étiquettes QR & Code-Barres'}</span>
             </button>
 
-            <button
-              onClick={handleOpenAdd}
-              className="flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 hover:from-yellow-400 hover:to-amber-200 text-black font-black transition shadow-[0_4px_15px_rgba(255,215,0,0.3)] px-4 py-2 text-xs"
-            >
-              <Plus className="w-4 h-4 stroke-[3]" />
-              <span>{t.stock.addProduct}</span>
-            </button>
+            {!isMobileMode && (
+              <button
+                onClick={handleOpenAdd}
+                className="flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-yellow-500 to-amber-300 hover:from-yellow-400 hover:to-amber-200 text-black font-black transition shadow-[0_4px_15px_rgba(255,215,0,0.3)] px-4 py-2 text-xs"
+              >
+                <Plus className="w-4 h-4 stroke-[3]" />
+                <span>{t.stock.addProduct}</span>
+              </button>
+            )}
           </div>
         </div>
 
         {/* Category Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto w-full py-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto w-full py-0.5">
           <button
             onClick={() => setSelectedCategory('all')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition ${
+            className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition shrink-0 ${
               selectedCategory === 'all'
                 ? 'bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black shadow-[0_4px_15px_rgba(255,215,0,0.3)]'
                 : 'bg-black/50 text-gray-300 border border-yellow-500/20 hover:border-yellow-500/40 hover:text-white'
@@ -718,7 +967,7 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition ${
+              className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition shrink-0 ${
                 selectedCategory === cat
                   ? 'bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black shadow-[0_4px_15px_rgba(255,215,0,0.3)]'
                   : 'bg-black/50 text-gray-300 border border-yellow-500/20 hover:border-yellow-500/40 hover:text-white'
@@ -788,134 +1037,225 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
             </button>
           )}
         </div>
-      ) : isMobileMode ? (
-        /* Mobile Mode: Vertical Glass Cards */
-        <div className="space-y-3.5">
-          {paginatedProducts.map((p) => (
-            <div
-              key={p.id}
-              className="p-4 rounded-[20px] bg-black/65 backdrop-blur-xl border border-yellow-500/20 space-y-3 shadow-[0_8px_32px_rgba(0,0,0,0.4)]"
-            >
-              <div className="flex items-start gap-3.5">
-                <div className="w-20 h-20 rounded-2xl bg-black/70 border border-yellow-500/25 flex items-center justify-center overflow-hidden shrink-0 relative">
-                  {p.image ? (
-                    <img src={p.image} alt={p.name} className="w-full h-full object-cover" />
-                  ) : (
-                    <GoldInventoryBox3D className="w-12 h-12" />
-                  )}
-                  <div className="absolute top-1 start-1 scale-90 origin-top-left">
-                    {getQuantityBadge(p.quantity, p.minAlertQty ?? 5)}
-                  </div>
-                </div>
+      ) : paginatedProducts.length === 0 ? null : isMobileMode ? (
+        /* Mobile Mode: 2× / 3× E-Commerce Square Cards OR 4× / 5× / 6× Ultra-Compact No-Photo Tiles */
+        <div
+          className={
+            mobileGridCols === 2
+              ? 'grid grid-cols-2 gap-2'
+              : mobileGridCols === 3
+              ? 'grid grid-cols-3 gap-1.5'
+              : mobileGridCols === 4
+              ? 'grid grid-cols-4 gap-1'
+              : mobileGridCols === 5
+              ? 'grid grid-cols-5 gap-1'
+              : 'grid grid-cols-6 gap-1'
+          }
+        >
+          {paginatedProducts.map((p) => {
+            const minQty = p.minAlertQty ?? 5;
+            const isLow = p.quantity < minQty;
+            const isMid = !isLow && p.quantity < minQty * 2;
+            const inStockImeis =
+              p.category === 'phone' && p.imeiList
+                ? p.imeiList.filter((i) => i.status === 'in_stock').length
+                : 0;
+            const stockToneClass = isLow
+              ? 'bg-rose-950/90 text-rose-300 border-rose-500/50'
+              : isMid
+              ? 'bg-amber-950/90 text-amber-300 border-amber-500/50'
+              : 'bg-emerald-950/90 text-emerald-300 border-emerald-500/50';
 
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#FFD700] font-mono">
-                      {t.stock.categories[p.category]}
+            /* 4× / 5× / 6× Dense Micro-Card (No Photos, Tap for Quick Modal Actions) */
+            if (mobileGridCols >= 4) {
+              const isUltraTiny = mobileGridCols >= 5;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setQuickMobileProduct(p)}
+                  className={`rounded-lg bg-black/75 backdrop-blur-md border border-yellow-500/25 hover:border-[#FFD700] active:scale-95 transition text-start flex flex-col justify-between overflow-hidden cursor-pointer ${
+                    isUltraTiny ? 'p-1 min-h-[68px]' : 'p-1.5 min-h-[76px]'
+                  }`}
+                  title={p.name}
+                >
+                  <div className="flex items-center justify-between gap-0.5 w-full">
+                    <span
+                      className={`px-1 py-0.2 rounded border font-mono font-black tabular-nums leading-tight ${stockToneClass} ${
+                        isUltraTiny ? 'text-[8px]' : 'text-[9px]'
+                      }`}
+                    >
+                      {p.quantity}
                     </span>
-                    {p.category === 'phone' && p.imeiList && p.imeiList.length > 0 && (
-                      <span className="text-[10px] bg-yellow-500/20 text-[#FFD700] px-1.5 py-0.5 rounded font-mono">
-                        {p.imeiList.filter((i) => i.status === 'in_stock').length} IMEI
+                    {(inStockImeis > 0 || p.isTradeIn) && (
+                      <span
+                        className={`font-mono font-bold text-[#FFD700] truncate ${
+                          isUltraTiny ? 'text-[7px]' : 'text-[8px]'
+                        }`}
+                      >
+                        {p.isTradeIn ? 'Occ' : 'IMEI'}
                       </span>
                     )}
                   </div>
 
-                  <h3 className="font-extrabold text-sm text-white truncate mt-0.5" title={p.name}>
+                  <div
+                    className={`font-bold text-white leading-tight line-clamp-2 my-0.5 w-full ${
+                      isUltraTiny ? 'text-[9px]' : 'text-[10px]'
+                    }`}
+                  >
                     {p.name}
-                  </h3>
-
-                  {p.barcode && (
-                    <div className="text-[10px] font-mono text-gray-400 mt-0.5">
-                      Réf: {p.barcode}
-                    </div>
-                  )}
-
-                  <div className="flex items-baseline justify-between mt-2 pt-2 border-t border-yellow-500/15">
-                    <div>
-                      <span className="text-[10px] text-gray-400 block">
-                        {language === 'ar' ? 'البيع بالتقسيط' : 'Prix Détail'}
-                      </span>
-                      <span className="font-mono font-black text-[#FFD700] text-sm">
-                        {formatMAD(p.retailPrice, language)}
-                      </span>
-                    </div>
-                    <div className="text-end">
-                      <span className="text-[10px] text-gray-400 block">
-                        {language === 'ar' ? 'الجملة' : 'Prix Gros'}
-                      </span>
-                      <span className="font-mono font-semibold text-gray-200 text-xs">
-                        {formatMAD(p.wholesalePrice, language)}
-                      </span>
-                    </div>
                   </div>
-                </div>
-              </div>
 
-              {/* Quick Stock +/- (زيد ونقص) for Mobile */}
-              {p.category !== 'phone' && (
-                <div className="flex items-center justify-between bg-black/60 border border-yellow-500/20 rounded-xl px-3 py-2">
-                  <span className="text-xs font-bold text-gray-300">
-                    {isAr ? 'زيد ونقص فـ الستوك:' : 'Ajuster Stock :'}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleQuickAdjustStock(p, -1)}
-                      disabled={p.quantity <= 0}
-                      className="w-8 h-8 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 flex items-center justify-center font-black transition disabled:opacity-30 cursor-pointer"
+                  <div
+                    className={`font-mono font-black text-[#FFD700] tabular-nums truncate w-full ${
+                      isUltraTiny ? 'text-[9px]' : 'text-[10px]'
+                    }`}
+                    dir="ltr"
+                  >
+                    {mobileGridCols === 6
+                      ? `${p.retailPrice}`
+                      : `${p.retailPrice} DH`}
+                  </div>
+                </button>
+              );
+            }
+
+            /* 2× / 3× E-Commerce Square Cards (With Photo + Quick Shortcuts) */
+            return (
+              <div
+                key={p.id}
+                className="rounded-xl bg-black/70 backdrop-blur-xl border border-yellow-500/25 overflow-hidden flex flex-col justify-between shadow-[0_6px_18px_rgba(0,0,0,0.4)] hover:border-[#FFD700]/60 transition"
+              >
+                {/* Tappable Visual + Title + Price Area (Opens Quick Product Sheet) */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setQuickMobileProduct(p)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setQuickMobileProduct(p);
+                    }
+                  }}
+                  className="cursor-pointer flex flex-col flex-1 text-start focus:outline-hidden"
+                >
+                  {/* Square Product Thumbnail */}
+                  <div className="relative aspect-square w-full bg-neutral-950/90 border-b border-yellow-500/15 flex items-center justify-center overflow-hidden">
+                    {p.image ? (
+                      <img
+                        src={p.image}
+                        alt={p.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center gap-1 p-2">
+                        <GoldInventoryBox3D className={mobileGridCols === 3 ? 'w-10 h-10' : 'w-12 h-12'} />
+                        <span className="text-[9px] font-bold text-amber-300/80 truncate max-w-full">
+                          {t.stock.categories[p.category]}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Top-Start Stock Qty Indicator */}
+                    <span
+                      className={`absolute top-1 start-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-black border backdrop-blur-md tabular-nums ${stockToneClass}`}
                     >
-                      <Minus className="w-4 h-4" />
-                    </button>
-                    <span className="font-mono font-black text-sm text-[#FFD700] min-w-[32px] text-center">
                       {p.quantity}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => handleQuickAdjustStock(p, 1)}
-                      className="w-8 h-8 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 flex items-center justify-center font-black transition cursor-pointer"
+
+                    {/* Top-End IMEI / Trade-In Indicator */}
+                    {(inStockImeis > 0 || p.isTradeIn) && (
+                      <span className="absolute top-1 end-1 px-1 py-0.5 rounded-md bg-black/80 border border-yellow-500/35 text-[9px] font-mono font-bold text-[#FFD700] backdrop-blur-md">
+                        {p.isTradeIn ? (isAr ? 'مستعمل' : 'Occ') : `${inStockImeis} IMEI`}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Card Body: Name + Retail Price + Wholesale/Subline */}
+                  <div className={mobileGridCols === 3 ? 'p-1.5 space-y-1 flex-1 flex flex-col justify-between' : 'p-2 space-y-1 flex-1 flex flex-col justify-between'}>
+                    <h3
+                      className={`font-extrabold text-white leading-tight line-clamp-2 ${
+                        mobileGridCols === 3 ? 'text-[11px] min-h-[28px]' : 'text-xs min-h-[32px]'
+                      }`}
+                      title={p.name}
                     >
-                      <Plus className="w-4 h-4" />
-                    </button>
+                      {p.name}
+                    </h3>
+
+                    <div className="flex items-baseline justify-between gap-1 pt-0.5">
+                      <span
+                        className={`font-mono font-black text-[#FFD700] tabular-nums truncate ${
+                          mobileGridCols === 3 ? 'text-[11px]' : 'text-xs'
+                        }`}
+                        dir="ltr"
+                      >
+                        {formatMAD(p.retailPrice, language)}
+                      </span>
+                      {mobileGridCols === 2 && p.wholesalePrice > 0 && (
+                        <span className="text-[9px] font-mono text-gray-400 tabular-nums shrink-0" dir="ltr">
+                          {isAr ? 'ج:' : 'G:'} {p.wholesalePrice}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              )}
 
-              {/* Large Touch Actions for Mobile */}
-              <div className="grid grid-cols-4 gap-1.5 pt-1 border-t border-yellow-500/15">
-                <button
-                  type="button"
-                  onClick={() => handleOpenEdit(p)}
-                  className="py-3 px-2 rounded-xl bg-black/60 hover:bg-black/80 border border-yellow-500/20 text-white font-bold text-xs flex items-center justify-center gap-1 transition active:scale-95 min-h-[44px]"
-                >
-                  <Edit className="w-3.5 h-3.5 text-[#FFD700]" />
-                  <span>{t.edit}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStickerModalState({ isOpen: true, product: p })}
-                  className="py-3 px-2 rounded-xl bg-yellow-500/15 hover:bg-yellow-500/25 text-[#FFD700] border border-yellow-500/30 font-bold text-xs flex items-center justify-center gap-1 transition active:scale-95 min-h-[44px]"
-                >
-                  <QrCode className="w-3.5 h-3.5" />
-                  <span>QR</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHistoryProduct(p)}
-                  className="py-3 px-2 rounded-xl bg-black/60 hover:bg-black/80 border border-yellow-500/20 text-gray-200 font-medium text-xs flex items-center justify-center gap-1 transition active:scale-95 min-h-[44px]"
-                >
-                  <History className="w-3.5 h-3.5 text-[#FFD700]" />
-                  <span>{language === 'ar' ? 'السجل' : 'Hist.'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRequestDeleteProduct(p)}
-                  className="py-3 px-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 font-semibold text-xs flex items-center justify-center gap-1 transition active:scale-95 min-h-[44px]"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                {/* Compact Bottom Shortcut Strip */}
+                <div className="px-1.5 pb-1.5 pt-1 border-t border-yellow-500/15 bg-black/45 flex items-center gap-1">
+                  {p.category !== 'phone' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickAdjustStock(p, -1)}
+                        disabled={p.quantity <= 0}
+                        className="flex-1 h-7 rounded-md bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/35 text-rose-300 flex items-center justify-center transition disabled:opacity-30 cursor-pointer active:scale-95"
+                        title={isAr ? 'نقصان (-1)' : '-1'}
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickAdjustStock(p, 1)}
+                        className="flex-1 h-7 rounded-md bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-500/35 text-emerald-300 flex items-center justify-center transition cursor-pointer active:scale-95"
+                        title={isAr ? 'زيادة (+1)' : '+1'}
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(p)}
+                        className="w-7 h-7 rounded-md bg-black/70 border border-yellow-500/25 text-[#FFD700] flex items-center justify-center shrink-0 cursor-pointer active:scale-95"
+                        title={t.edit}
+                      >
+                        <Edit className="w-3 h-3" />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(p)}
+                        className="flex-1 h-7 rounded-md bg-black/70 border border-yellow-500/25 text-white font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer active:scale-95 truncate px-1"
+                        title={t.edit}
+                      >
+                        <Edit className="w-3 h-3 text-[#FFD700] shrink-0" />
+                        <span className="truncate">{t.edit}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStickerModalState({ isOpen: true, product: p })}
+                        className="w-7 h-7 rounded-md bg-yellow-500/15 border border-yellow-500/35 text-[#FFD700] flex items-center justify-center shrink-0 cursor-pointer active:scale-95"
+                        title="QR"
+                      >
+                        <QrCode className="w-3 h-3" />
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
@@ -1177,18 +1517,270 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
         </div>
       )}
 
-      {/* Load More Pagination */}
-      {filteredProducts.length > visibleCount && (
-        <div className="flex justify-center pt-2">
+      {/* Load More Pagination for In-Stock Products */}
+      {inStockSorted.length > visibleCount && (
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
           <button
             type="button"
-            onClick={() => setVisibleCount((prev) => prev + 24)}
-            className="px-6 py-2.5 rounded-full bg-black/65 backdrop-blur-xl hover:bg-black/80 border border-yellow-500/30 text-[#FFD700] text-xs font-black transition shadow-lg"
+            onClick={() => setVisibleCount((prev) => prev + (isMobileMode ? 30 : 24))}
+            className="px-5 py-2 rounded-full bg-black/65 backdrop-blur-xl hover:bg-black/80 border border-yellow-500/30 text-[#FFD700] text-xs font-black transition shadow-lg"
           >
             {isAr
-              ? `عرض المزيد (${filteredProducts.length - visibleCount} متبقية)`
-              : `Voir plus (${filteredProducts.length - visibleCount} restants)`}
+              ? `عرض المزيد (${inStockSorted.length - visibleCount} متبقية)`
+              : `Voir plus (${inStockSorted.length - visibleCount} restants)`}
           </button>
+          <button
+            type="button"
+            onClick={() => setVisibleCount(inStockSorted.length)}
+            className="px-4 py-2 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-yellow-500/30 text-white text-xs font-bold transition"
+          >
+            {isAr ? `عرض الكل (${inStockSorted.length})` : `Tout afficher (${inStockSorted.length})`}
+          </button>
+        </div>
+      )}
+
+      {/* Dedicated Out-of-Stock Section at the Bottom (Separated cleanly from active stock) */}
+      {outOfStockSorted.length > 0 && (
+        <div className="pt-2 space-y-2.5">
+          <button
+            type="button"
+            onClick={() => setShowOutOfStockSection((prev) => !prev)}
+            className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-rose-950/35 hover:bg-rose-950/50 border border-rose-500/35 text-xs transition cursor-pointer"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span className="font-black text-rose-200">
+                {isAr ? 'سلعة نافذة من المخزون (الكمية 0)' : 'Articles en rupture de stock (0)'}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-300 font-mono font-black text-[11px] tabular-nums">
+                {outOfStockSorted.length}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 text-[11px] text-rose-300 font-bold">
+              <span>{showOutOfStockSection ? (isAr ? 'إخفاء' : 'Masquer') : (isAr ? 'عرض' : 'Afficher')}</span>
+              {showOutOfStockSection ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </div>
+          </button>
+
+          {showOutOfStockSection && (
+            isMobileMode ? (
+              <div
+                className={`opacity-85 ${
+                  mobileGridCols === 2
+                    ? 'grid grid-cols-2 gap-2'
+                    : mobileGridCols === 3
+                    ? 'grid grid-cols-3 gap-1.5'
+                    : mobileGridCols === 4
+                    ? 'grid grid-cols-4 gap-1'
+                    : mobileGridCols === 5
+                    ? 'grid grid-cols-5 gap-1'
+                    : 'grid grid-cols-6 gap-1'
+                }`}
+              >
+                {outOfStockSorted.map((p) => {
+                  if (mobileGridCols >= 4) {
+                    const isUltraTiny = mobileGridCols >= 5;
+                    return (
+                      <button
+                        key={`oos-${p.id}`}
+                        type="button"
+                        onClick={() => setQuickMobileProduct(p)}
+                        className={`rounded-lg bg-black/60 backdrop-blur-md border border-rose-500/35 hover:border-rose-400 active:scale-95 transition text-start flex flex-col justify-between overflow-hidden cursor-pointer ${
+                          isUltraTiny ? 'p-1 min-h-[68px]' : 'p-1.5 min-h-[76px]'
+                        }`}
+                        title={p.name}
+                      >
+                        <span
+                          className={`px-1 py-0.2 rounded border bg-rose-950/95 text-rose-300 border-rose-500/60 font-mono font-black tabular-nums leading-tight self-start ${
+                            isUltraTiny ? 'text-[8px]' : 'text-[9px]'
+                          }`}
+                        >
+                          0
+                        </span>
+                        <div
+                          className={`font-bold text-neutral-200 leading-tight line-clamp-2 my-0.5 w-full ${
+                            isUltraTiny ? 'text-[9px]' : 'text-[10px]'
+                          }`}
+                        >
+                          {p.name}
+                        </div>
+                        <div
+                          className={`font-mono font-black text-amber-300/90 tabular-nums truncate w-full ${
+                            isUltraTiny ? 'text-[9px]' : 'text-[10px]'
+                          }`}
+                          dir="ltr"
+                        >
+                          {mobileGridCols === 6 ? `${p.retailPrice}` : `${p.retailPrice} DH`}
+                        </div>
+                      </button>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={`oos-${p.id}`}
+                      className="rounded-xl bg-black/60 backdrop-blur-xl border border-rose-500/30 overflow-hidden flex flex-col justify-between"
+                    >
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setQuickMobileProduct(p)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setQuickMobileProduct(p);
+                          }
+                        }}
+                        className="cursor-pointer flex flex-col flex-1 text-start focus:outline-hidden"
+                      >
+                        <div className="relative aspect-square w-full bg-neutral-950/90 border-b border-rose-500/20 flex items-center justify-center overflow-hidden">
+                          {p.image ? (
+                            <img
+                              src={p.image}
+                              alt={p.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover grayscale-[35%]"
+                            />
+                          ) : (
+                            <div className="flex flex-col items-center justify-center gap-1 p-2">
+                              <GoldInventoryBox3D className={mobileGridCols === 3 ? 'w-9 h-9 opacity-60' : 'w-11 h-11 opacity-60'} />
+                              <span className="text-[9px] font-bold text-rose-300/80 truncate max-w-full">
+                                {t.stock.categories[p.category]}
+                              </span>
+                            </div>
+                          )}
+                          <span className="absolute top-1 start-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-black border bg-rose-950/95 text-rose-300 border-rose-500/60 tabular-nums">
+                            0
+                          </span>
+                        </div>
+                        <div className={mobileGridCols === 3 ? 'p-1.5 space-y-1 flex-1 flex flex-col justify-between' : 'p-2 space-y-1 flex-1 flex flex-col justify-between'}>
+                          <h3
+                            className={`font-extrabold text-neutral-200 leading-tight line-clamp-2 ${
+                              mobileGridCols === 3 ? 'text-[11px] min-h-[28px]' : 'text-xs min-h-[32px]'
+                            }`}
+                            title={p.name}
+                          >
+                            {p.name}
+                          </h3>
+                          <span
+                            className={`font-mono font-black text-amber-300/90 tabular-nums truncate ${
+                              mobileGridCols === 3 ? 'text-[11px]' : 'text-xs'
+                            }`}
+                            dir="ltr"
+                          >
+                            {formatMAD(p.retailPrice, language)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="px-1.5 pb-1.5 pt-1 border-t border-rose-500/20 bg-black/50 flex items-center gap-1">
+                        {p.category !== 'phone' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleQuickAdjustStock(p, 1)}
+                            className="flex-1 h-7 rounded-md bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-500/40 text-emerald-300 font-black text-[10px] flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+                            title={isAr ? 'إعادة للستوك (+1)' : 'Réapprovisionner (+1)'}
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>+1</span>
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(p)}
+                          className="flex-1 h-7 rounded-md bg-black/70 border border-yellow-500/25 text-[#FFD700] font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+                          title={t.edit}
+                        >
+                          <Edit className="w-3 h-3" />
+                          {p.category === 'phone' && <span>{t.edit}</span>}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="relative overflow-hidden rounded-[20px] bg-black/55 backdrop-blur-xl border border-rose-500/30 shadow-[0_8px_24px_rgba(0,0,0,0.4)] overflow-x-auto">
+                <table className="w-full text-start text-xs">
+                  <tbody className="divide-y divide-rose-500/15">
+                    {outOfStockSorted.map((p) => (
+                      <tr key={`oos-row-${p.id}`} className="hover:bg-rose-500/10 transition opacity-85">
+                        <td className="py-3 px-4 font-bold text-neutral-200 flex items-center gap-3">
+                          {p.image ? (
+                            <img
+                              src={p.image}
+                              alt=""
+                              className="w-8 h-8 rounded-lg object-cover border border-rose-500/30 shrink-0 grayscale-[35%]"
+                            />
+                          ) : (
+                            <div className="w-8 h-8 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-center justify-center shrink-0">
+                              <GoldInventoryBox3D className="w-5 h-5 opacity-70" />
+                            </div>
+                          )}
+                          <div>
+                            <div>{p.name}</div>
+                            {p.barcode && <div className="text-[10px] text-gray-400 font-mono">{p.barcode}</div>}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-gray-400 font-semibold">
+                          {t.stock.categories[p.category]}
+                        </td>
+                        <td className="py-3 px-4 text-center whitespace-nowrap">
+                          <div className="inline-flex items-center justify-center gap-1.5">
+                            {getQuantityBadge(p.quantity, p.minAlertQty ?? 5)}
+                            {p.category !== 'phone' && (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickAdjustStock(p, 1)}
+                                className="w-6 h-6 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-500/35 text-emerald-300 flex items-center justify-center transition cursor-pointer"
+                                title={isAr ? 'زيادة في الستوك (+1)' : 'Ajouter (+1)'}
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-end font-mono font-black text-[#FFD700] whitespace-nowrap">
+                          {formatMAD(p.retailPrice, language)}
+                        </td>
+                        <td className="py-3 px-4 text-center whitespace-nowrap">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(p)}
+                              className="p-1.5 rounded-lg bg-black/50 text-gray-300 hover:text-white border border-yellow-500/20 transition"
+                              title={t.edit}
+                            >
+                              <Edit className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setHistoryProduct(p)}
+                              className="p-1.5 rounded-lg bg-black/50 text-gray-300 hover:text-[#FFD700] border border-yellow-500/20 transition"
+                              title={t.stock.viewHistory}
+                            >
+                              <History className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRequestDeleteProduct(p)}
+                              className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 border border-rose-500/30 transition"
+                              title={t.delete}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          )}
         </div>
       )}
 
@@ -1779,98 +2371,12 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
         </Modal>
       )}
 
-      {/* Physical Inventory Count Modal (Partie 3 #8) */}
-      <Modal
+      {/* Fast Barcode & IMEI Inventory Audit Modal with Printer Support */}
+      <BarcodeInventoryModal
         isOpen={isInventoryModalOpen}
         onClose={() => setIsInventoryModalOpen(false)}
-        title={isAr ? 'الجرد الفعلي وتصحيح المخزون' : 'Inventaire Physique & Ajustement de Stock'}
-        maxWidth="xl"
-      >
-        <div className="space-y-4 text-xs">
-          <p className="text-neutral-400">
-            {isAr
-              ? 'أدخل الكمية الفعلية المحسوبة في المحل لكل منتج لتسجيل الفارق وتحديث المخزون.'
-              : 'Saisissez la quantité réelle comptée en rayon. Les écarts seront automatiquement enregistrés dans l’historique des mouvements.'}
-          </p>
-
-          <div>
-            <label className="block text-neutral-300 font-medium mb-1">
-              {isAr ? 'سبب التعديل / الجرد' : "Motif de l'inventaire"}
-            </label>
-            <input
-              type="text"
-              value={inventoryReason}
-              onChange={(e) => setInventoryReason(e.target.value)}
-              className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100"
-            />
-          </div>
-
-          <div className="max-h-72 overflow-y-auto rounded-xl border border-neutral-800 divide-y divide-neutral-800">
-            {products
-              .filter((p) => p.category !== 'phone' && p.id)
-              .map((p) => {
-                const counted = inventoryCounts[p.id!] ?? p.quantity;
-                const diff = counted - p.quantity;
-                return (
-                  <div
-                    key={p.id}
-                    className="p-2.5 bg-neutral-900 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="font-bold text-neutral-100 truncate">{p.name}</div>
-                      <div className="text-[10px] text-neutral-400 font-mono">
-                        {isAr ? 'الكمية النظرية:' : 'Théorique:'} {p.quantity}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`font-mono font-bold text-xs ${
-                          diff === 0
-                            ? 'text-neutral-500'
-                            : diff > 0
-                            ? 'text-emerald-400'
-                            : 'text-rose-400'
-                        }`}
-                      >
-                        {diff > 0 ? `+${diff}` : diff}
-                      </span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={counted}
-                        onChange={(e) =>
-                          setInventoryCounts((prev) => ({
-                            ...prev,
-                            [p.id!]: Math.max(0, parseInt(e.target.value, 10) || 0),
-                          }))
-                        }
-                        className="w-20 bg-neutral-950 border border-neutral-700 rounded-lg px-2.5 py-1.5 text-center font-mono font-bold text-amber-400"
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setIsInventoryModalOpen(false)}
-              className="px-3.5 py-2 rounded-lg bg-neutral-800 text-neutral-300"
-            >
-              {t.cancel}
-            </button>
-            <button
-              type="button"
-              onClick={handleApplyInventoryCounts}
-              className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold"
-            >
-              {isAr ? 'تأكيد الجرد وتحديث المخزون' : "Valider l'inventaire"}
-            </button>
-          </div>
-        </div>
-      </Modal>
+        products={products}
+      />
 
       {/* Used Phone Trade-In Modal (Partie 3 #5) */}
       <UsedPhoneTradeInModal
@@ -1896,6 +2402,195 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
         message={t.stock.deleteConfirm}
         isDestructive={true}
       />
+
+      {/* Mobile Quick Product Details & Actions Modal (triggered by tapping any square card) */}
+      {quickMobileProduct && (
+        <Modal
+          isOpen={!!quickMobileProduct}
+          onClose={() => setQuickMobileProduct(null)}
+          title={quickMobileProduct.name}
+          maxWidth="md"
+        >
+          {(() => {
+            const liveProd = products.find((item) => item.id === quickMobileProduct.id) || quickMobileProduct;
+            const inStockImeis =
+              liveProd.category === 'phone' && liveProd.imeiList
+                ? liveProd.imeiList.filter((i) => i.status === 'in_stock')
+                : [];
+            return (
+              <div className="space-y-3 text-xs">
+                <div className="flex items-center gap-3 p-3 rounded-xl bg-neutral-950 border border-neutral-800">
+                  <div className="w-16 h-16 rounded-xl bg-black border border-yellow-500/25 flex items-center justify-center overflow-hidden shrink-0">
+                    {liveProd.image ? (
+                      <img
+                        src={liveProd.image}
+                        alt={liveProd.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <GoldInventoryBox3D className="w-10 h-10" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-amber-400">
+                        {t.stock.categories[liveProd.category]}
+                      </span>
+                      {getQuantityBadge(liveProd.quantity, liveProd.minAlertQty ?? 5)}
+                    </div>
+                    {liveProd.barcode && (
+                      <div className="text-[11px] font-mono text-neutral-400">
+                        #{liveProd.barcode}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-3 pt-1 font-mono">
+                      <div>
+                        <span className="text-[10px] text-neutral-400">{isAr ? 'البيع:' : 'Détail:'} </span>
+                        <span className="font-black text-[#FFD700]">{formatMAD(liveProd.retailPrice, language)}</span>
+                      </div>
+                      {liveProd.wholesalePrice > 0 && (
+                        <div>
+                          <span className="text-[10px] text-neutral-400">{isAr ? 'الجملة:' : 'Gros:'} </span>
+                          <span className="font-bold text-neutral-200">{formatMAD(liveProd.wholesalePrice, language)}</span>
+                        </div>
+                      )}
+                      {can('view_cost_price') && (
+                        <div>
+                          <span className="text-[10px] text-neutral-400">{isAr ? 'الشراء:' : 'Achat:'} </span>
+                          <span className="font-bold text-emerald-400">{formatMAD(liveProd.purchasePrice, language)}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {liveProd.category !== 'phone' && (
+                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-neutral-950 border border-neutral-800">
+                    <span className="font-bold text-neutral-300">
+                      {isAr ? 'تعديل سريع للكمية:' : 'Ajuster quantité:'}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleQuickAdjustStock(liveProd, -1)}
+                        disabled={liveProd.quantity <= 0}
+                        className="w-9 h-9 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-300 flex items-center justify-center font-black disabled:opacity-30 cursor-pointer"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                      <span className="font-mono font-black text-base text-[#FFD700] min-w-[32px] text-center tabular-nums">
+                        {liveProd.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickAdjustStock(liveProd, 1)}
+                        className="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 flex items-center justify-center font-black cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {inStockImeis.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 space-y-1.5">
+                    <div className="text-[11px] font-bold text-amber-400">
+                      {isAr ? `أرقام IMEI المتوفرة (${inStockImeis.length}):` : `IMEI en stock (${inStockImeis.length}):`}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                      {inStockImeis.map((im) => (
+                        <span
+                          key={im.imei}
+                          className="px-2 py-0.5 rounded bg-black border border-yellow-500/25 font-mono text-[10px] text-neutral-200"
+                        >
+                          {im.imei}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMobileProduct(null);
+                      handleOpenEdit(liveProd);
+                    }}
+                    className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Edit className="w-4 h-4" />
+                    <span>{t.edit}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMobileProduct(null);
+                      setStickerModalState({ isOpen: true, product: liveProd });
+                    }}
+                    className="py-2.5 px-3 rounded-xl bg-yellow-500/15 border border-yellow-500/35 text-[#FFD700] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <QrCode className="w-4 h-4" />
+                    <span>{isAr ? 'تيكيت QR' : 'Étiquette QR'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMobileProduct(null);
+                      setHistoryProduct(liveProd);
+                    }}
+                    className="py-2.5 px-3 rounded-xl bg-neutral-900 border border-neutral-700 text-neutral-200 font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <History className="w-4 h-4 text-amber-400" />
+                    <span>{isAr ? 'سجل الحركات' : 'Historique'}</span>
+                  </button>
+                  {liveProd.isTradeIn ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setQuickMobileProduct(null);
+                        const s = await getStoreSettings();
+                        printUsedPhoneContractHtml(liveProd, s, liveProd.batteryHealth);
+                      }}
+                      className="py-2.5 px-3 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <FileText className="w-4 h-4" />
+                      <span>{isAr ? 'عقد CIN' : 'Contrat CIN'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickMobileProduct(null);
+                        handleRequestDeleteProduct(liveProd);
+                      }}
+                      className="py-2.5 px-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-400 font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>{t.delete}</span>
+                    </button>
+                  )}
+                </div>
+
+                {liveProd.isTradeIn && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMobileProduct(null);
+                      handleRequestDeleteProduct(liveProd);
+                    }}
+                    className="w-full py-2 px-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-400 font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>{t.delete}</span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+        </Modal>
+      )}
 
       {/* Admin Approval Modal for Worker Edit/Delete */}
       {approvalModal && (

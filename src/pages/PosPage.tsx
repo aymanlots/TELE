@@ -43,6 +43,7 @@ import { StickerPrintModal } from '../components/StickerPrintModal';
 import { extractIMEIFromRaw, playScanSuccessSound } from '../lib/scanner';
 import { getMoroccoDateString } from '../lib/dateUtils';
 import { GlassKpiCard, GoldInventoryBox3D } from '../components/GoldenGlassUI';
+import { useViewMode } from '../lib/viewMode';
 
 interface PosPageProps {
   onNavigateToBons?: () => void;
@@ -51,6 +52,7 @@ interface PosPageProps {
 export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
   const { t, language } = useI18n();
   const { success, error } = useToast();
+  const { isMobileMode } = useViewMode();
   const { isFeatureAllowed, requireFeature } = useLicensePlan();
 
   // Search & Catalog
@@ -107,6 +109,7 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
   // Post-sale success modal
   const [lastCreatedSale, setLastCreatedSale] = useState<Sale | null>(null);
   const [receiptPreviewSale, setReceiptPreviewSale] = useState<Sale | null>(null);
+  const [shouldAutoPrintReceipt, setShouldAutoPrintReceipt] = useState(false);
   const [showTradeInModal, setShowTradeInModal] = useState(false);
 
   // Accessory Bundles / Packs state
@@ -718,13 +721,16 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
       setLastCreatedSale(sale);
       success(`${t.pos.saleSuccess} (N° ${sale.bonNumber})`);
 
+      const currentSettings = await getStoreSettings();
       if (printImmediate) {
-        const settings = await getStoreSettings();
         const { generateBonPDF, generateWarrantyPDF } = await import('../lib/pdfGenerator');
-        await generateBonPDF(sale, settings, 'save');
+        await generateBonPDF(sale, currentSettings, 'save');
         if (warrantyEnabled) {
-          await generateWarrantyPDF(sale, settings, 'save');
+          await generateWarrantyPDF(sale, currentSettings, 'save');
         }
+      } else if (currentSettings.autoPrintReceipt) {
+        setShouldAutoPrintReceipt(true);
+        setReceiptPreviewSale(sale);
       }
 
       // Reset cart and fields
@@ -792,50 +798,82 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
     return matchesCat && matchesSearch;
   });
 
+  const totalCartQty = cart.reduce((s, i) => s + i.quantity, 0);
+
   return (
-    <div className="space-y-4">
-      {/* 3 Top 3D Gold KPI Cards — Identical to Dashboard */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <GlassKpiCard
-          title={language === 'ar' ? 'إجمالي السلة الحالي' : 'Total Panier Actuel'}
-          value={formatMAD(finalTotal, language)}
-          subtitle={`${ language === 'ar' ? 'عدد المواد:' : 'Articles:' } ${cart.reduce((s, i) => s + i.quantity, 0)}`}
-          variant="gold"
-          iconType="money"
-        />
-        <GlassKpiCard
-          title={language === 'ar' ? 'المبلغ المؤدى نقداً' : 'Montant Payé'}
-          value={formatMAD(paidAmount, language)}
-          subtitle={
-            remainingAmount > 0
-              ? `${language === 'ar' ? 'المتبقي كريدي:' : 'Reste crédit:'} ${formatMAD(remainingAmount, language)}`
-              : language === 'ar'
-              ? 'خالص بالكامل • 100%'
-              : 'Soldé • 100%'
-          }
-          variant="green"
-          iconType="trend"
-        />
-        <GlassKpiCard
-          title={language === 'ar' ? 'السلع المتوفرة للبيع' : 'Articles Disponibles'}
-          value={`${filteredProducts.filter((p) => p.quantity > 0).length} SKU`}
-          subtitle={`${language === 'ar' ? 'إجمالي القطع:' : 'Unités:'} ${products.reduce((s, p) => s + Math.max(0, p.quantity), 0)}`}
-          variant="white"
-          iconType="box"
-        />
-      </div>
+    <div className={isMobileMode ? 'space-y-2.5' : 'space-y-4'}>
+      {/* Mobile Mode: Compact 1-Line Cart & Quick Jump Strip (Catalog & Scanner immediately at top!) */}
+      {isMobileMode ? (
+        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/50 backdrop-blur-md border border-amber-500/35 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-bold text-neutral-300 shrink-0">
+              {language === 'ar' ? 'السلة:' : 'Panier:'}
+            </span>
+            <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-[#FFD700] font-mono font-black shrink-0">
+              {totalCartQty}
+            </span>
+            <span className="font-mono font-black text-[#FFD700] truncate" dir="ltr">
+              {formatMAD(finalTotal, language)}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              document.getElementById('pos-cart-section')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-yellow-500 to-amber-300 text-black font-black text-[11px] shrink-0 active:scale-95"
+          >
+            {language === 'ar' ? 'السلة والخلاص ↓' : 'Voir Panier ↓'}
+          </button>
+        </div>
+      ) : (
+        /* 3 Top 3D Gold KPI Cards — Desktop Mode */
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <GlassKpiCard
+            title={language === 'ar' ? 'إجمالي السلة الحالي' : 'Total Panier Actuel'}
+            value={formatMAD(finalTotal, language)}
+            subtitle={`${language === 'ar' ? 'عدد المواد:' : 'Articles:'} ${totalCartQty}`}
+            variant="gold"
+            iconType="money"
+          />
+          <GlassKpiCard
+            title={language === 'ar' ? 'المبلغ المؤدى نقداً' : 'Montant Payé'}
+            value={formatMAD(paidAmount, language)}
+            subtitle={
+              remainingAmount > 0
+                ? `${language === 'ar' ? 'المتبقي كريدي:' : 'Reste crédit:'} ${formatMAD(remainingAmount, language)}`
+                : language === 'ar'
+                ? 'خالص بالكامل • 100%'
+                : 'Soldé • 100%'
+            }
+            variant="green"
+            iconType="trend"
+          />
+          <GlassKpiCard
+            title={language === 'ar' ? 'السلع المتوفرة للبيع' : 'Articles Disponibles'}
+            value={`${filteredProducts.filter((p) => p.quantity > 0).length} SKU`}
+            subtitle={`${language === 'ar' ? 'إجمالي القطع:' : 'Unités:'} ${products.reduce((s, p) => s + Math.max(0, p.quantity), 0)}`}
+            variant="white"
+            iconType="box"
+          />
+        </div>
+      )}
 
       {/* Main Split Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className={`grid grid-cols-1 lg:grid-cols-12 items-start ${isMobileMode ? 'gap-2.5' : 'gap-5'}`}>
         {/* Left Column (7 cols): Catalog Search + Glass Product Cards + Cart */}
-        <div className="lg:col-span-7 space-y-4">
+        <div className={`lg:col-span-7 ${isMobileMode ? 'space-y-2.5' : 'space-y-4'}`}>
           {/* Catalog Search & Category Filters */}
-          <div className="relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] space-y-4">
+          <div
+            className={`relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.55)] ${
+              isMobileMode ? 'p-3 space-y-2.5' : 'p-5 space-y-4'
+            }`}
+          >
             <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+              <div className="flex items-center gap-1.5 flex-1 min-w-[200px]">
                 <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-[#FFD700] absolute start-3.5 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-[#FFD700] absolute start-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={productSearch}
@@ -982,19 +1020,25 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
             </div>
 
             {/* Product Catalog Grid — Dashboard Glass Card Style */}
-            <div className="max-h-72 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 pe-1">
+            <div
+              className={`overflow-y-auto grid grid-cols-1 sm:grid-cols-2 pt-1 pe-1 ${
+                isMobileMode ? 'max-h-[42vh] gap-2' : 'max-h-72 gap-3'
+              }`}
+            >
               {filteredProducts.length === 0 ? (
                 <div className="sm:col-span-2 py-8 text-center text-xs text-gray-400">
                   {language === 'ar' ? 'ما كاين والو، زيد السلعة فالمخزن باش تبدا تبيع' : 'Aucun produit en stock, ajoutez des articles au stock.'}
                 </div>
               ) : (
-                filteredProducts.slice(0, 12).map((p) => {
+                filteredProducts.slice(0, isMobileMode ? 24 : 12).map((p) => {
                   const isOutOfStock = p.quantity <= 0;
                   return (
                     <div
                       key={p.id}
                       onClick={() => !isOutOfStock && handleAddToCart(p)}
-                      className={`relative overflow-hidden p-4 rounded-[20px] border transition-all duration-300 flex items-center justify-between gap-3 ${
+                      className={`relative overflow-hidden border transition-all duration-300 flex items-center justify-between gap-2.5 ${
+                        isMobileMode ? 'p-2.5 rounded-2xl' : 'p-4 rounded-[20px]'
+                      } ${
                         isOutOfStock
                           ? 'opacity-40 bg-black/40 border-white/10 cursor-not-allowed'
                           : 'bg-black/65 backdrop-blur-xl border-yellow-500/25 hover:border-[#FFD700] hover:scale-[1.02] cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.4)]'
@@ -1006,9 +1050,13 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
                           background: 'radial-gradient(circle at 20% 50%, rgba(255, 200, 50, 0.12) 0%, transparent 70%)',
                         }}
                       />
-                      <div className="relative z-10 flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 rounded-2xl bg-yellow-500/10 border border-yellow-500/30 flex items-center justify-center shrink-0">
-                          <GoldInventoryBox3D className="w-8 h-8" />
+                      <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`rounded-xl bg-yellow-500/10 border border-yellow-500/30 flex items-center justify-center shrink-0 ${
+                            isMobileMode ? 'w-9 h-9' : 'w-11 h-11 rounded-2xl'
+                          }`}
+                        >
+                          <GoldInventoryBox3D className={isMobileMode ? 'w-6 h-6' : 'w-8 h-8'} />
                         </div>
                         <div className="truncate">
                           <div className="font-bold text-white text-xs sm:text-sm truncate">{p.name}</div>
@@ -1023,7 +1071,7 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
                         </div>
                       </div>
                       <div className="relative z-10 text-end shrink-0">
-                        <div className="font-mono font-black text-sm sm:text-base text-[#FFD700]" dir="ltr">
+                        <div className="font-mono font-black text-xs sm:text-base text-[#FFD700]" dir="ltr">
                           {formatMAD(p.retailPrice, language)}
                         </div>
                       </div>
@@ -1035,7 +1083,12 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
           </div>
 
           {/* Cart Table — Glass Card */}
-          <div className="relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] space-y-3">
+          <div
+            id="pos-cart-section"
+            className={`relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.55)] ${
+              isMobileMode ? 'p-3 space-y-2.5' : 'p-5 space-y-3'
+            }`}
+          >
             <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-black text-white flex items-center gap-2">
@@ -1927,8 +1980,12 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
       {/* Thermal / Browser Receipt Print & Preview Modal */}
       <ReceiptPrintModal
         isOpen={!!receiptPreviewSale}
-        onClose={() => setReceiptPreviewSale(null)}
+        onClose={() => {
+          setReceiptPreviewSale(null);
+          setShouldAutoPrintReceipt(false);
+        }}
         sale={receiptPreviewSale}
+        autoPrintOnOpen={shouldAutoPrintReceipt}
       />
 
       {/* Used Phone Trade-In Modal (Partie 3 #5) */}

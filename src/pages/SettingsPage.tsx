@@ -24,6 +24,8 @@ import {
   Crown,
   LogOut,
   Cloud,
+  Printer,
+  Usb,
 } from 'lucide-react';
 import { useLicensePlan } from '../lib/licensePlan';
 import { useAccessAuth } from '../lib/accessAuth';
@@ -37,7 +39,7 @@ import {
   wipeAllDataAndRestart,
   getCurrentShopId,
 } from '../db';
-import { StoreSettings, ReceiptPaperWidth, ShopMember, UserRole, SubscriptionStatus } from '../types';
+import { StoreSettings, ReceiptPaperWidth, ShopMember, UserRole, SubscriptionStatus, AppTab } from '../types';
 import { getRoleLabel } from '../lib/permissions';
 import { generateUUID } from '../lib/cryptoUtils';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -46,7 +48,7 @@ import { useI18n } from '../i18n';
 import { useTheme } from '../lib/theme';
 import { compressImage } from '../lib/image';
 import { usePWAInstall } from '../lib/usePWAInstall';
-import { CompactDownloadButton } from '../components/PWAInstallButton';
+import { CompactDownloadButton, InstallGuideModal } from '../components/PWAInstallButton';
 import { SyncStatusBadge } from '../components/SyncStatusBadge';
 import { SyncConflictsModal } from '../components/SyncConflictsModal';
 import {
@@ -69,17 +71,39 @@ import {
 import { doc } from 'firebase/firestore';
 import { firestore, normalizeShopPhoneNumber, safeSetDoc } from '../firebase';
 import { todayMA, nowMA } from '../lib/dateUtils';
+import {
+  printStoreTestPage,
+  isWebSerialSupported,
+  connectUsbThermalPrinter,
+  disconnectUsbThermalPrinter,
+  getConnectedUsbPrinterLabel,
+  printTestEscPosSerial,
+} from '../lib/printer';
 
 interface SettingsPageProps {
   onSettingsSaved?: () => void;
   initialTab?: 'store' | 'account' | 'data';
+  onNavigateTab?: (tab: AppTab) => void;
 }
 
-export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, initialTab }) => {
+export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, initialTab, onNavigateTab }) => {
   const { language, setLanguage, t } = useI18n();
   const { theme, setTheme } = useTheme();
   const { success, error } = useToast();
-  const { isInstallable, isInstalled, install } = usePWAInstall();
+  const {
+    isInstallable,
+    isInstalled,
+    isIOS,
+    isAndroid,
+    handleInstallClick,
+  } = usePWAInstall();
+  const [showPwaGuideModal, setShowPwaGuideModal] = useState(false);
+
+  useEffect(() => {
+    if (isInstalled) {
+      setShowPwaGuideModal(false);
+    }
+  }, [isInstalled]);
   const {
     planTier,
     subscriptionType,
@@ -97,9 +121,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
   const [phone, setPhone] = useState('');
   const [ice, setIce] = useState('');
   const [rc, setRc] = useState('');
+  const [instagramUrl, setInstagramUrl] = useState('');
+  const [instagramHandle, setInstagramHandle] = useState('');
   const [logo, setLogo] = useState<string | undefined>(undefined);
   const [defaultWarrantyMonths, setDefaultWarrantyMonths] = useState<number>(12);
   const [receiptPaperWidth, setReceiptPaperWidth] = useState<ReceiptPaperWidth>('80mm');
+  const [autoPrintReceipt, setAutoPrintReceipt] = useState<boolean>(false);
+  const [defaultStickerSize, setDefaultStickerSize] = useState<'38x25mm' | '50x30mm' | '40x30mm' | 'A4-sheet'>('50x30mm');
+  const [usbPrinterLabel, setUsbPrinterLabel] = useState<string | null>(() => getConnectedUsbPrinterLabel());
   const [lastBackupDate, setLastBackupDate] = useState<string | undefined>(undefined);
   const [autoLockMinutes, setAutoLockMinutes] = useState<number>(10);
 
@@ -121,7 +150,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
   const [saleReceiptTemplate, setSaleReceiptTemplate] = useState('');
   const [activeTemplateTab, setActiveTemplateTab] = useState<'repair' | 'credit' | 'receipt'>('repair');
 
-  const { setAutoLockMinutesState, changePin, can, logout, activePhone } = useAccessAuth();
+  const { setAutoLockMinutesState, changePin, can, canAccess, logout, activePhone } = useAccessAuth();
   const isOnline = useOnlineStatus();
 
   // Active Settings Tab (1: Store & Print, 2: Account & Team & Code, 3: WhatsApp & Data)
@@ -173,9 +202,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
       setPhone(s.phone || '');
       setIce(s.ice || '');
       setRc(s.rc || '');
+      setInstagramUrl(s.instagramUrl || '');
+      setInstagramHandle(s.instagramHandle || '');
       setLogo(s.logo);
       setDefaultWarrantyMonths(s.defaultWarrantyMonths || 12);
       setReceiptPaperWidth(s.receiptPaperWidth || '80mm');
+      setAutoPrintReceipt(Boolean(s.autoPrintReceipt));
+      setDefaultStickerSize(s.defaultStickerSize || '50x30mm');
       setLastBackupDate(s.lastBackupDate);
       if (s.autoLockMinutes !== undefined) {
         setAutoLockMinutes(s.autoLockMinutes);
@@ -217,9 +250,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
         phone: phone.trim(),
         ice: ice.trim() || undefined,
         rc: rc.trim() || undefined,
+        instagramUrl: instagramUrl.trim() || undefined,
+        instagramHandle: instagramHandle.trim() || undefined,
         logo,
         defaultWarrantyMonths: Number(defaultWarrantyMonths) || 12,
         receiptPaperWidth,
+        autoPrintReceipt,
+        defaultStickerSize,
         language,
         theme,
         lastBackupDate,
@@ -407,6 +444,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
       setPhone(s.phone);
       setIce(s.ice || '');
       setRc(s.rc || '');
+      setInstagramUrl(s.instagramUrl || '');
+      setInstagramHandle(s.instagramHandle || '');
       setLogo(s.logo);
       setDefaultWarrantyMonths(s.defaultWarrantyMonths || 12);
       setLastBackupDate(s.lastBackupDate);
@@ -573,8 +612,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
                 </label>
                 <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 rounded-2xl bg-black/40 border border-amber-500/25">
                   {logo ? (
-                    <div className="relative w-24 h-24 rounded-2xl overflow-hidden border-2 border-amber-500/60 shrink-0 shadow-lg bg-black group">
-                      <img src={logo} alt="Receipt Logo" className="w-full h-full object-cover" />
+                    <div className="relative w-24 h-24 rounded-2xl overflow-hidden border-2 border-amber-500/60 shrink-0 shadow-lg bg-black group flex items-center justify-center p-1.5">
+                      <img src={logo} alt="Receipt Logo" className="w-full h-full object-contain" />
                       <button
                         type="button"
                         onClick={() => setLogo(undefined)}
@@ -716,6 +755,66 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
                 />
               </div>
 
+              {/* Instagram Link & Handle (Auto QR Code on Bons) */}
+              <div className="sm:col-span-2 p-3.5 rounded-xl bg-black/40 border border-pink-500/25 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-bold text-neutral-100">
+                    <span
+                      className="w-5 h-5 rounded-md flex items-center justify-center shrink-0"
+                      style={{
+                        background: 'linear-gradient(45deg, #f58529, #dd2a7b, #8134af, #515bd4)',
+                      }}
+                    >
+                      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" strokeWidth="2.2">
+                        <rect x="3" y="3" width="18" height="18" rx="5" />
+                        <circle cx="12" cy="12" r="4" />
+                        <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+                      </svg>
+                    </span>
+                    <span>
+                      {language === 'ar'
+                        ? 'إنستغرام المحل (QR أوتوماتيك في البونات)'
+                        : 'Instagram du Magasin (QR Auto sur les Bons)'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-neutral-300 font-medium mb-1">
+                      {language === 'ar' ? 'رابط إنستغرام (Lien Instagram)' : 'Lien Instagram'}
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={instagramUrl}
+                      onChange={(e) => setInstagramUrl(e.target.value)}
+                      placeholder="https://instagram.com/sp_phone1"
+                      className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono focus:outline-hidden focus:border-pink-500/50"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-neutral-300 font-medium mb-1">
+                      {language === 'ar' ? 'اسم الحساب @ (Nom Instagram @)' : 'Nom Instagram @'}
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={instagramHandle}
+                      onChange={(e) => setInstagramHandle(e.target.value)}
+                      placeholder="@SP_PHONE1"
+                      className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 font-mono focus:outline-hidden focus:border-pink-500/50"
+                    />
+                  </div>
+                </div>
+
+                <p className="text-[10px] text-neutral-400 leading-relaxed">
+                  {language === 'ar'
+                    ? 'يتم إنشاء رمز QR إنستغرام أوتوماتيكياً أسفل كل وصل بيع وشهادة ضمان. إذا تركت الرابط فارغاً فلن يظهر رمز QR.'
+                    : 'Un QR Code Instagram est généré automatiquement en bas des Bons de Vente et Bons de Garantie. Laissez le lien vide pour ne pas afficher de QR.'}
+                </p>
+              </div>
+
               {/* Receipt Paper Width (58mm, 80mm, A4) */}
               <div>
                 <label className="block text-amber-400 font-bold mb-1">
@@ -849,6 +948,195 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
               </div>
             </div>
           </div>
+
+          {/* Printer Support & Thermal/A4 Configuration Card */}
+          <div className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)] space-y-4 text-xs">
+            <h2 className="text-sm font-bold text-neutral-100 flex items-center gap-2 border-b border-neutral-800 pb-3">
+              <Printer className="w-4 h-4 text-amber-400" />
+              <span>
+                {language === 'ar'
+                  ? 'دعم الطابعة الحرارية و A4 (POS & Étiquettes)'
+                  : 'Configuration Imprimante Thermique & A4'}
+              </span>
+            </h2>
+
+            <div className="space-y-3.5">
+              {/* Auto-print after POS sale */}
+              <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-neutral-950 border border-neutral-800 cursor-pointer">
+                <div>
+                  <div className="font-bold text-neutral-100">
+                    {language === 'ar'
+                      ? 'طباعة الوصل تلقائياً بعد البيع'
+                      : 'Impression automatique après vente'}
+                  </div>
+                  <div className="text-[11px] text-neutral-400 mt-0.5">
+                    {language === 'ar'
+                      ? 'يفتح نافذة الطباعة مباشرة بعد تأكيد أي عملية بيع في الكيس'
+                      : 'Lance directement l’impression du reçu après validation en caisse'}
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={autoPrintReceipt}
+                  onChange={async (e) => {
+                    const checked = e.target.checked;
+                    setAutoPrintReceipt(checked);
+                    try {
+                      const s = await getStoreSettings();
+                      await saveStoreSettings({ ...s, autoPrintReceipt: checked });
+                      success(
+                        language === 'ar'
+                          ? checked
+                            ? 'تم تفعيل الطباعة التلقائية بعد البيع.'
+                            : 'تم إيقاف الطباعة التلقائية.'
+                          : checked
+                          ? 'Impression automatique activée.'
+                          : 'Impression automatique désactivée.'
+                      );
+                    } catch {}
+                  }}
+                  className="w-4 h-4 accent-amber-500 shrink-0 cursor-pointer"
+                />
+              </label>
+
+              {/* Default Sticker Label Size */}
+              <div>
+                <label className="block text-neutral-300 font-medium mb-1.5">
+                  {language === 'ar'
+                    ? 'حجم ملصقات الباركود و QR الافتراضي'
+                    : 'Format par défaut des étiquettes Code-Barres / QR'}
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {(['38x25mm', '50x30mm', '40x30mm', 'A4-sheet'] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={async () => {
+                        setDefaultStickerSize(sz);
+                        try {
+                          const s = await getStoreSettings();
+                          await saveStoreSettings({ ...s, defaultStickerSize: sz });
+                          success(
+                            language === 'ar'
+                              ? `تم ضبط حجم الملصقات على ${sz}`
+                              : `Format étiquette défini sur ${sz}`
+                          );
+                        } catch {}
+                      }}
+                      className={`py-2 px-2 rounded-lg font-mono font-bold text-[11px] border transition cursor-pointer ${
+                        defaultStickerSize === sz
+                          ? 'bg-amber-500 text-neutral-950 border-amber-400'
+                          : 'bg-neutral-950 text-neutral-300 border-neutral-800 hover:border-neutral-700'
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Test Print Button (System / Bluetooth / USB Driver) */}
+              <div className="pt-1 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const s = await getStoreSettings();
+                    await printStoreTestPage(
+                      { ...s, storeName: storeName || s.storeName, phone: phone || s.phone, address: address || s.address, logo },
+                      receiptPaperWidth,
+                      language
+                    );
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>
+                    {language === 'ar'
+                      ? `طباعة ورقة تجربة الطابعة (${receiptPaperWidth})`
+                      : `Imprimer page de test (${receiptPaperWidth})`}
+                  </span>
+                </button>
+
+                {/* Direct USB Thermal ESC/POS via Web Serial (Chrome/Edge) */}
+                {isWebSerialSupported() && (
+                  <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-neutral-200 flex items-center gap-1.5">
+                        <Usb className="w-3.5 h-3.5 text-amber-400" />
+                        <span>
+                          {language === 'ar'
+                            ? 'طابعة USB حرارية مباشرة (ESC/POS)'
+                            : 'Imprimante USB directe (ESC/POS)'}
+                        </span>
+                      </span>
+                      {usbPrinterLabel && (
+                        <span className="text-[10px] font-mono text-emerald-400">
+                          {usbPrinterLabel}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {!usbPrinterLabel ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await connectUsbThermalPrinter();
+                            if (res.success && res.label) {
+                              setUsbPrinterLabel(res.label);
+                              success(
+                                language === 'ar'
+                                  ? `تم ربط الطابعة: ${res.label}`
+                                  : `Imprimante connectée : ${res.label}`
+                              );
+                            } else if (res.error) {
+                              error(res.error);
+                            }
+                          }}
+                          className="flex-1 py-2 px-3 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-amber-300 border border-amber-500/30 font-bold transition cursor-pointer"
+                        >
+                          {language === 'ar' ? 'توصيل طابعة USB' : 'Connecter USB'}
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const s = await getStoreSettings();
+                              const thermalWidth = receiptPaperWidth === '58mm' ? '58mm' : '80mm';
+                              const res = await printTestEscPosSerial(
+                                { ...s, storeName: storeName || s.storeName },
+                                thermalWidth,
+                                language
+                              );
+                              if (res.success) {
+                                success(language === 'ar' ? 'تم إرسال وصل التجربة للطابعة.' : 'Test envoyé à l’imprimante USB.');
+                              } else if (res.error) {
+                                error(res.error);
+                              }
+                            }}
+                            className="flex-1 py-2 px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold transition cursor-pointer"
+                          >
+                            {language === 'ar' ? 'تجربة ESC/POS' : 'Test ESC/POS'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await disconnectUsbThermalPrinter();
+                              setUsbPrinterLabel(null);
+                            }}
+                            className="py-2 px-3 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-bold transition cursor-pointer"
+                          >
+                            {language === 'ar' ? 'فصل' : 'Déconnecter'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
       )}
@@ -857,6 +1145,60 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
       {activeSettingsTab === 'account' && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-6 space-y-6">
+          {/* Platform Super Admin Direct Access Card - Strictly for Super Admin 0618961387 */}
+          {canAccess('platform-admin') && (
+            <div className="p-5 rounded-2xl bg-gradient-to-r from-amber-500/20 via-yellow-500/10 to-amber-500/20 backdrop-blur-md border-2 border-amber-400/50 shadow-[0_8px_32px_rgba(245,158,11,0.25)] space-y-3.5 text-xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-yellow-500 via-amber-400 to-yellow-200 text-neutral-950 flex items-center justify-center shadow font-black shrink-0">
+                    <Crown className="w-5 h-5 fill-current" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-sm font-black text-white">
+                        {language === 'ar' ? 'لوحة تحكم المنصة والاشتراكات' : 'Administration Plateforme & Abonnements'}
+                      </h2>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-400 text-neutral-950 font-black text-[10px]">
+                        Super Admin
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-amber-200/90 font-medium mt-0.5">
+                      {language === 'ar'
+                        ? 'التحكم بجميع المحلات في Firebase: زيادة/إنقاص المدة، تجميد وتفعيل الحسابات، إرسال إشعارات فورية'
+                        : 'Gestion de toutes les boutiques : durées, suspensions, alertes directes'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-black/40 border border-amber-500/30 text-[11px] text-white/90 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-neutral-400">{language === 'ar' ? 'حساب المدير العام:' : 'Compte Super Admin :'}</span>
+                  <span className="font-mono font-bold text-amber-300">0618961387</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-neutral-400">{language === 'ar' ? 'كود الدخول المعتمد:' : 'Code d’accès :'}</span>
+                  <span className="font-mono font-bold text-emerald-400">45454554 / 7788</span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (onNavigateTab) {
+                    onNavigateTab('platform-admin');
+                  } else {
+                    window.location.pathname = '/platform-admin';
+                  }
+                }}
+                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-neutral-950 font-black text-xs transition cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20"
+              >
+                <Crown className="w-4 h-4 fill-current" />
+                <span>{language === 'ar' ? 'دخول لوحة تحكم المنصة والاشتراكات ↗' : 'Ouvrir la Plateforme Super Admin ↗'}</span>
+              </button>
+            </div>
+          )}
+
           {/* License & Plan Tier Management Card */}
           <div className="p-5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.45)] space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
@@ -1741,19 +2083,38 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{t.settings.alreadyInstalled}</span>
               </div>
-            ) : isInstallable ? (
+            ) : (
               <button
-                onClick={install}
-                className="w-full py-2.5 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold transition flex items-center justify-center gap-2"
+                type="button"
+                onClick={() => {
+                  void handleInstallClick({
+                    onIOS: () => setShowPwaGuideModal(true),
+                    onUnavailable: () => setShowPwaGuideModal(true),
+                    onAccepted: () => setShowPwaGuideModal(false),
+                  });
+                }}
+                className="w-full py-2.5 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold transition flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Download className="w-4 h-4" />
                 <span>{t.settings.installApp}</span>
               </button>
-            ) : (
-              <div className="p-3 rounded-lg bg-neutral-950 border border-neutral-800 text-neutral-400 text-[11px]">
-                Disponible via le menu du navigateur (Chrome / Edge : icône installer dans la barre d'adresse ; Safari : Partager → Sur l'écran d'accueil).
-              </div>
             )}
+
+            <InstallGuideModal
+              isOpen={showPwaGuideModal}
+              onClose={() => setShowPwaGuideModal(false)}
+              isIOS={isIOS}
+              isAndroid={isAndroid}
+              isInstalled={isInstalled}
+              isInstallable={isInstallable}
+              onTriggerInstall={() => {
+                void handleInstallClick({
+                  onIOS: () => setShowPwaGuideModal(true),
+                  onUnavailable: () => setShowPwaGuideModal(true),
+                  onAccepted: () => setShowPwaGuideModal(false),
+                });
+              }}
+            />
           </div>
         </div>
       </div>

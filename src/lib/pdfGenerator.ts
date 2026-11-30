@@ -4,6 +4,140 @@ import { Sale, StoreSettings, Customer, CustomerPayment, RepairOrder, Product } 
 import { getMoroccoDateString, addMonthsClamped } from './dateUtils';
 import { getNetTotal } from '../db';
 import { buildRepairTrackingUrl } from './whatsapp';
+import {
+  generateInstagramQrDataUrl,
+  formatInstagramHandle,
+  normalizeInstagramUrl,
+} from './code128';
+
+function detectPdfImageFormat(dataUrl: string): 'PNG' | 'JPEG' | 'WEBP' {
+  const lower = dataUrl.slice(0, 40).toLowerCase();
+  if (lower.includes('image/png')) return 'PNG';
+  if (lower.includes('image/webp')) return 'WEBP';
+  return 'JPEG';
+}
+
+function loadImageDimensions(dataUrl: string): Promise<{ width: number; height: number } | null> {
+  return new Promise((resolve) => {
+    try {
+      const img = new Image();
+      const timer = setTimeout(() => resolve(null), 1500);
+      img.onload = () => {
+        clearTimeout(timer);
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          resolve({ width: img.naturalWidth, height: img.naturalHeight });
+        } else {
+          resolve(null);
+        }
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        resolve(null);
+      };
+      img.src = dataUrl;
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Draw store logo strictly inside a fixed top-right box in the PDF header
+ * with aspect-ratio containment (object-fit: contain), zero overflow, and zero clipping.
+ */
+async function drawHeaderLogo(
+  doc: jsPDF,
+  settings: StoreSettings,
+  storeName: string,
+  pageWidth: number,
+  margin: number,
+  headerHeight: number = 38,
+  withFallbackEmblem: boolean = true
+): Promise<void> {
+  const paddingY = 4;
+  const paddingRight = 5;
+  const maxBoxW = Math.min(30, headerHeight - paddingY * 2);
+  const maxBoxH = headerHeight - paddingY * 2;
+  const emblemLetter = storeName.charAt(0).toUpperCase() || 'M';
+
+  if (settings.logo) {
+    try {
+      const dims = await loadImageDimensions(settings.logo);
+      let drawW = maxBoxW;
+      let drawH = maxBoxH;
+      if (dims && dims.width > 0 && dims.height > 0) {
+        const scale = Math.min(maxBoxW / dims.width, maxBoxH / dims.height);
+        drawW = Math.max(4, dims.width * scale);
+        drawH = Math.max(4, dims.height * scale);
+      }
+      const drawX = pageWidth - margin - paddingRight - drawW;
+      const drawY = margin + (headerHeight - drawH) / 2;
+      doc.addImage(settings.logo, detectPdfImageFormat(settings.logo), drawX, drawY, drawW, drawH);
+      return;
+    } catch {
+      // Fall back to emblem below
+    }
+  }
+
+  if (withFallbackEmblem) {
+    const emblemX = pageWidth - margin - paddingRight - 32;
+    const emblemY = margin + (headerHeight - 32) / 2;
+    drawEmblem(doc, emblemX, emblemY, emblemLetter);
+  }
+}
+
+/**
+ * Draw a clean, centered Instagram QR block at the bottom of Bon de Vente & Bon de Garantie PDFs.
+ * Does nothing when Instagram link is empty.
+ */
+async function drawInstagramQrFooterBlock(
+  doc: jsPDF,
+  settings: StoreSettings,
+  pageWidth: number,
+  pageHeight: number,
+  margin: number,
+  contentBottomY: number
+): Promise<void> {
+  const normalizedUrl = normalizeInstagramUrl(settings.instagramUrl);
+  if (!normalizedUrl) return;
+
+  const qrDataUrl = await generateInstagramQrDataUrl(normalizedUrl, 340);
+  if (!qrDataUrl) return;
+
+  const handle = formatInstagramHandle(settings.instagramHandle, normalizedUrl);
+  const qrSize = 21;
+  const cardW = 42;
+  const cardH = handle ? 30 : 26;
+  const footerBandTop = pageHeight - margin - 8;
+
+  let blockY = Math.max(contentBottomY + 4, footerBandTop - cardH - 3);
+  if (contentBottomY + 4 + cardH > footerBandTop - 2) {
+    doc.addPage();
+    doc.setDrawColor(229, 231, 235);
+    doc.setLineWidth(0.4);
+    doc.rect(margin, margin, pageWidth - margin * 2, pageHeight - margin * 2);
+    blockY = footerBandTop - cardH - 6;
+  }
+
+  const centerX = pageWidth / 2;
+  const cardX = centerX - cardW / 2;
+
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(229, 231, 235);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(cardX, blockY, cardW, cardH, 2, 2, 'FD');
+
+  const qrX = centerX - qrSize / 2;
+  const qrY = blockY + 2.2;
+  doc.addImage(qrDataUrl, 'PNG', qrX, qrY, qrSize, qrSize);
+
+  if (handle) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(17, 24, 39);
+    doc.text(handle, centerX, qrY + qrSize + 4.5, { align: 'center' });
+  }
+}
 
 async function loadPdfLibs() {
   const [{ default: jsPDFCtor }, { default: autoTable }] = await Promise.all([
@@ -18,6 +152,29 @@ async function loadPdfLibs() {
  */
 function containsArabic(text: string): boolean {
   return /[\u0600-\u06FF]/.test(text);
+}
+
+/**
+ * Normalize common Unicode punctuation into WinAnsi-safe Latin characters for jsPDF helvetica.
+ */
+function normalizeLatinForPdf(text: string): string {
+  return (text || '')
+    .replace(/[\u2018\u2019\u201A\u2039\u203A]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u00AB\u00BB]/g, '"')
+    .replace(/[\u2013\u2014\u2212]/g, '-')
+    .replace(/\u2026/g, '...')
+    .replace(/\u00A0/g, ' ')
+    .replace(/\u00D7/g, 'x');
+}
+
+/**
+ * True if string contains Arabic or any non-Latin-1 character that jsPDF's built-in helvetica would garble (e.g. "pUpZp...").
+ */
+function needsUnicodeCanvasRender(text: string): boolean {
+  if (!text) return false;
+  if (containsArabic(text)) return true;
+  const normalized = normalizeLatinForPdf(text);
+  return /[^\u0020-\u00FF]/.test(normalized);
 }
 
 /**
@@ -50,6 +207,7 @@ function renderArabicTextToDataUrl(
   ctx.scale(2, 2);
   ctx.font = `${fontStyle} ${fontSize}px "Cairo", system-ui, sans-serif`;
   ctx.direction = 'rtl';
+  ctx.textAlign = 'right';
   ctx.fillStyle = color;
   ctx.textBaseline = 'middle';
   ctx.fillText(text, textWidth - 10, textHeight / 2);
@@ -62,6 +220,74 @@ function renderArabicTextToDataUrl(
     dataUrl: canvas.toDataURL('image/png'),
     widthMm,
     heightMm,
+  };
+}
+
+/**
+ * Render arbitrary Unicode / Arabic / mixed product designation into a high-DPI PNG sized to fit a PDF table cell.
+ */
+function renderCellTextToDataUrl(
+  text: string,
+  maxWidthMm: number,
+  fontSizePx: number = 22,
+  color: string = '#1F2937',
+  bold: boolean = false
+): { dataUrl: string; widthMm: number; heightMm: number } {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { dataUrl: '', widthMm: 0, heightMm: 0 };
+  }
+
+  const isRtl = containsArabic(text);
+  const fontStyle = bold ? 'bold' : 'normal';
+  const fontFamily = '"Cairo", system-ui, -apple-system, sans-serif';
+  // Render at ~2.6px per mm target scale
+  const pxPerMm = 2.6;
+  const maxWidthPx = Math.max(80, Math.floor(maxWidthMm * pxPerMm));
+
+  ctx.font = `${fontStyle} ${fontSizePx}px ${fontFamily}`;
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let currentLine = '';
+
+  for (const word of words) {
+    const candidate = currentLine ? `${currentLine} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidthPx - 8) {
+      currentLine = candidate;
+    } else {
+      if (currentLine) lines.push(currentLine);
+      currentLine = word;
+    }
+  }
+  if (currentLine) lines.push(currentLine);
+  if (lines.length === 0) lines.push(text);
+
+  const lineHeightPx = Math.ceil(fontSizePx * 1.42);
+  const measuredWidths = lines.map((l) => Math.ceil(ctx.measureText(l).width));
+  const contentWidthPx = Math.min(maxWidthPx, Math.max(...measuredWidths, 40) + 12);
+  const contentHeightPx = lines.length * lineHeightPx + 6;
+
+  canvas.width = contentWidthPx * 2;
+  canvas.height = contentHeightPx * 2;
+
+  ctx.scale(2, 2);
+  ctx.font = `${fontStyle} ${fontSizePx}px ${fontFamily}`;
+  ctx.direction = isRtl ? 'rtl' : 'ltr';
+  ctx.textAlign = isRtl ? 'right' : 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+
+  lines.forEach((line, idx) => {
+    const y = 3 + idx * lineHeightPx + lineHeightPx / 2;
+    const x = isRtl ? contentWidthPx - 6 : 6;
+    ctx.fillText(line, x, y);
+  });
+
+  return {
+    dataUrl: canvas.toDataURL('image/png'),
+    widthMm: contentWidthPx / pxPerMm,
+    heightMm: contentHeightPx / pxPerMm,
   };
 }
 
@@ -86,43 +312,49 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
   doc.setLineWidth(0.4);
   doc.rect(margin, margin, contentWidth, pageHeight - margin * 2);
 
-  // 2. Header Top Bar (Pure White / Light Grey Tint, No Heavy Dark Fills)
-  doc.setFillColor(249, 250, 251); // #F9FAFB
-  doc.roundedRect(margin, margin, contentWidth, 38, 2, 2, 'F');
-  doc.setDrawColor(229, 231, 235);
-  doc.setLineWidth(0.4);
-  doc.roundedRect(margin, margin, contentWidth, 38, 2, 2, 'S');
+  // 2. Modern White Header Top Bar (Clean White Background + 2px-style Black Bottom Line)
+  const headerHeight = 38;
+  doc.setFillColor(255, 255, 255); // Pure white background
+  doc.rect(margin + 0.3, margin + 0.3, contentWidth - 0.6, headerHeight - 0.3, 'F');
 
-  // Thin separator under header
-  doc.setDrawColor(209, 213, 219); // #D1D5DB
-  doc.setLineWidth(0.3);
-  doc.line(margin, margin + 38, margin + contentWidth, margin + 38);
+  // Solid black bottom separator line under header
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.7);
+  doc.line(margin, margin + headerHeight, margin + contentWidth, margin + headerHeight);
 
-  // Store Brand / Name
+  // Store Brand / Name (Large, Bold, Black)
   const fallbackStoreName = settings.language === 'ar' ? 'متجري' : 'Mon Magasin';
   const storeName = settings.storeName?.trim() || fallbackStoreName;
   if (containsArabic(storeName)) {
-    const rendered = renderArabicTextToDataUrl(storeName, 30, '#111827', true);
-    doc.addImage(rendered.dataUrl, 'PNG', margin + 6, margin + 4, rendered.widthMm * 0.72, rendered.heightMm * 0.72);
+    const rendered = renderArabicTextToDataUrl(storeName, 36, '#000000', true);
+    doc.addImage(rendered.dataUrl, 'PNG', margin + 6, margin + 3.5, rendered.widthMm * 0.78, rendered.heightMm * 0.78);
   } else {
-    doc.setTextColor(17, 24, 39);
+    doc.setTextColor(0, 0, 0);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(18);
-    doc.text(storeName.toUpperCase(), margin + 6, margin + 12);
+    doc.setFontSize(23);
+    doc.text(storeName.toUpperCase(), margin + 6, margin + 12.5);
   }
 
-  // Store Subtitle & Details
-  doc.setTextColor(75, 85, 99);
+  // Petit trait doré / noir sous le nom du magasin
+  doc.setFillColor(212, 175, 55); // Gold #D4AF37
+  doc.rect(margin + 6, margin + 15, 16, 1, 'F');
+  doc.setFillColor(17, 24, 39); // Black #111827
+  doc.rect(margin + 22, margin + 15, 9, 1, 'F');
+
+  // Store Subtitle & Details (small clean text below accent line)
+  doc.setTextColor(55, 65, 81);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
+  let infoY = margin + 21;
   const sub = settings.storeSubtitle?.trim();
   if (sub) {
     if (containsArabic(sub)) {
-      const renderedSub = renderArabicTextToDataUrl(sub, 18, '#4B5563', false);
-      doc.addImage(renderedSub.dataUrl, 'PNG', margin + 6, margin + 14, renderedSub.widthMm * 0.45, renderedSub.heightMm * 0.45);
+      const renderedSub = renderArabicTextToDataUrl(sub, 16, '#374151', false);
+      doc.addImage(renderedSub.dataUrl, 'PNG', margin + 6, infoY - 3.5, renderedSub.widthMm * 0.42, renderedSub.heightMm * 0.42);
     } else {
-      doc.text(sub, margin + 6, margin + 18);
+      doc.text(normalizeLatinForPdf(sub), margin + 6, infoY);
     }
+    infoY += 5;
   }
 
   const contactParts: string[] = [];
@@ -131,32 +363,51 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
   const contactText = contactParts.join('  |  ');
   if (contactText) {
     if (containsArabic(contactText)) {
-      const renderedContact = renderArabicTextToDataUrl(contactText, 16, '#4B5563', false);
-      doc.addImage(renderedContact.dataUrl, 'PNG', margin + 6, margin + 20, renderedContact.widthMm * 0.4, renderedContact.heightMm * 0.4);
+      const renderedContact = renderArabicTextToDataUrl(contactText, 16, '#374151', false);
+      doc.addImage(renderedContact.dataUrl, 'PNG', margin + 6, infoY - 3.5, renderedContact.widthMm * 0.4, renderedContact.heightMm * 0.4);
     } else {
-      doc.text(contactText, margin + 6, margin + 24);
+      doc.text(normalizeLatinForPdf(contactText), margin + 6, infoY);
     }
+    infoY += 5;
   }
 
   if (settings.ice || settings.rc) {
+    doc.setFontSize(7.5);
+    doc.setTextColor(75, 85, 99);
     const legalText = `ICE: ${settings.ice || 'N/A'}  -  RC: ${settings.rc || 'N/A'}`;
-    doc.text(legalText, margin + 6, margin + 30);
+    doc.text(legalText, margin + 6, Math.min(infoY, margin + 35));
   }
 
-  // Right side of Header: Logo or Store Initial Emblem
-  const emblemLetter = storeName.charAt(0).toUpperCase() || 'M';
-  const logoBoxSize = 36;
+  // Right side of Header: Logo in clean square frame (26x26mm, object-fit contain, zero distortion/clipping)
+  const frameSize = 26;
+  const frameX = pageWidth - margin - 6 - frameSize;
+  const frameY = margin + (headerHeight - frameSize) / 2;
   if (settings.logo) {
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(229, 231, 235);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(frameX, frameY, frameSize, frameSize, 1.5, 1.5, 'FD');
     try {
-      doc.addImage(settings.logo, 'JPEG', pageWidth - margin - logoBoxSize - 3, margin + 3, logoBoxSize, logoBoxSize);
+      const dims = await loadImageDimensions(settings.logo);
+      const innerMax = frameSize - 3;
+      let drawW = innerMax;
+      let drawH = innerMax;
+      if (dims && dims.width > 0 && dims.height > 0) {
+        const scale = Math.min(innerMax / dims.width, innerMax / dims.height);
+        drawW = Math.max(4, dims.width * scale);
+        drawH = Math.max(4, dims.height * scale);
+      }
+      const drawX = frameX + (frameSize - drawW) / 2;
+      const drawY = frameY + (frameSize - drawH) / 2;
+      doc.addImage(settings.logo, detectPdfImageFormat(settings.logo), drawX, drawY, drawW, drawH);
     } catch {
-      drawEmblem(doc, pageWidth - margin - logoBoxSize - 3, margin + 3, emblemLetter);
+      drawEmblem(doc, frameX - 3, frameY - 3, storeName.charAt(0).toUpperCase() || 'M');
     }
   } else {
-    drawEmblem(doc, pageWidth - margin - logoBoxSize - 3, margin + 3, emblemLetter);
+    drawEmblem(doc, frameX - 3, frameY - 3, storeName.charAt(0).toUpperCase() || 'M');
   }
 
-  // 3. Document Details Strip (Bon Number, Date, Mode)
+  // 3. Document Details Strip (2 clean rows, left & right aligned, zero overlap)
   let currentY = margin + 44;
 
   doc.setFillColor(249, 250, 251);
@@ -165,35 +416,61 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
   doc.setLineWidth(0.3);
   doc.roundedRect(margin, currentY, contentWidth, 18, 1.5, 1.5, 'S');
 
-  // Bon Number
-  const isProvisionalBon = sale.bonNumber?.startsWith('G-L-');
-  doc.setTextColor(17, 24, 39);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.text(
-    `BON DE VENTE N° :  ${sale.bonNumber}${isProvisionalBon ? ' (N° PROVISOIRE)' : ''}`,
-    margin + 5,
-    currentY + 7
-  );
-
-  // Date
-  doc.setTextColor(75, 85, 99);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.text(`Date d'émission : ${sale.date}`, margin + 5, currentY + 14);
-
-  // Mode de règlement
   const paymentLabels: Record<string, string> = {
     cash: 'Espèces (Comptant)',
     credit: 'À Crédit',
     installment: 'Facilité (Échéances)',
   };
   const modeLabel = paymentLabels[sale.paymentType] || 'Espèces';
-  doc.text(`Règlement : ${modeLabel}`, margin + 95, currentY + 7);
+  const statusLabel =
+    sale.status === 'returned'
+      ? 'RETOURNÉ'
+      : sale.status === 'partially_returned'
+      ? 'PARTIELLEMENT RETOURNÉ'
+      : 'VALIDÉ';
 
-  // Statut
-  const statusLabel = sale.status === 'returned' ? 'RETOURNÉ' : sale.status === 'partially_returned' ? 'PARTIELLEMENT RETOURNÉ' : 'VALIDÉ';
-  doc.text(`Statut : ${statusLabel}`, margin + 95, currentY + 14);
+  const isProvisionalBon = sale.bonNumber?.startsWith('G-L-');
+  const bonLineText = `BON DE VENTE N° : ${sale.bonNumber}${isProvisionalBon ? ' (PROVISOIRE)' : ''}`;
+  const modeLineText = `Règlement : ${modeLabel}`;
+  const dateLineText = `Date d'émission : ${sale.date}`;
+  const statusLineText = `Statut : ${statusLabel}`;
+
+  const leftTextX = margin + 5;
+  const rightTextX = pageWidth - margin - 5;
+
+  // Ligne 1 : À gauche BON DE VENTE N° | À droite Règlement
+  doc.setFont('helvetica', 'bold');
+  let bonFontSize = 11;
+  doc.setFontSize(bonFontSize);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  const modeW = doc.getTextWidth(modeLineText);
+  const maxLeftWidth = contentWidth - 10 - modeW - 10;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(bonFontSize);
+  while (bonFontSize > 8 && doc.getTextWidth(bonLineText) > maxLeftWidth) {
+    bonFontSize -= 0.5;
+    doc.setFontSize(bonFontSize);
+  }
+  doc.setTextColor(17, 24, 39);
+  doc.text(bonLineText, leftTextX, currentY + 7);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(55, 65, 81);
+  doc.text(modeLineText, rightTextX, currentY + 7, { align: 'right' });
+
+  // Ligne 2 : À gauche Date d'émission | À droite Statut
+  doc.setTextColor(75, 85, 99);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(dateLineText, leftTextX, currentY + 14.2);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(sale.status === 'returned' ? 185 : 22, sale.status === 'returned' ? 28 : 101, sale.status === 'returned' ? 28 : 52);
+  doc.text(statusLineText, rightTextX, currentY + 14.2, { align: 'right' });
 
   // 4. Client Information Box
   currentY += 23;
@@ -209,33 +486,48 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
 
   // Customer name
   const custName = sale.customerName || 'Client Comptoir';
-  if (containsArabic(custName)) {
+  if (needsUnicodeCanvasRender(custName)) {
     const rendered = renderArabicTextToDataUrl(custName, 20, '#111827', true);
     doc.addImage(rendered.dataUrl, 'PNG', margin + 25, currentY + 1, rendered.widthMm * 0.6, rendered.heightMm * 0.6);
   } else {
     doc.setFont('helvetica', 'bold');
-    doc.text(custName, margin + 25, currentY + 6);
+    doc.text(normalizeLatinForPdf(custName), margin + 25, currentY + 6);
   }
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(75, 85, 99);
   doc.setFontSize(8.5);
   if (sale.customerPhone) {
-    doc.text(`Téléphone : ${sale.customerPhone}`, margin + 5, currentY + 13);
+    doc.text(`Téléphone : ${normalizeLatinForPdf(sale.customerPhone)}`, margin + 5, currentY + 13);
   } else {
     doc.text(`Vente directe au comptoir`, margin + 5, currentY + 13);
   }
 
-  // 5. Items Table with jsPDF AutoTable
+  // 5. Items Table with jsPDF AutoTable (Unicode/Arabic-safe designation rendering)
   currentY += 24;
 
+  const renderedBonItemCells: Record<number, { dataUrl: string; widthMm: number; heightMm: number }> = {};
+
   const tableRows = sale.items.map((item, idx) => {
-    const imeiDisplay = item.imei ? `IMEI: ${item.imei}` : item.category === 'phone' ? 'IMEI standard' : '-';
+    const imeiDisplay = item.imei
+      ? `IMEI: ${normalizeLatinForPdf(item.imei)}`
+      : item.category === 'phone'
+      ? 'IMEI standard'
+      : '-';
     const typeTag = item.type === 'wholesale' ? ' (Gros)' : '';
+    const returnedTag = item.isReturned ? ' [RETOURNÉ]' : '';
+    const rawDesignation = `${item.name || ''}${typeTag}${returnedTag}`.trim() || '-';
     const lineTotal = item.quantity * item.price;
+
+    let designationCell: string = normalizeLatinForPdf(rawDesignation);
+    if (needsUnicodeCanvasRender(rawDesignation)) {
+      renderedBonItemCells[idx] = renderCellTextToDataUrl(rawDesignation, 65, 22, '#1F2937', false);
+      designationCell = '';
+    }
+
     return [
       `${idx + 1}`,
-      `${item.name}${typeTag}${item.isReturned ? ' [RETOURNÉ]' : ''}`,
+      designationCell,
       imeiDisplay,
       `${item.quantity}`,
       `${item.price.toFixed(2)} DH`,
@@ -273,6 +565,27 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
     },
     alternateRowStyles: {
       fillColor: [255, 255, 255],
+    },
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.column.index === 1) {
+        const rendered = renderedBonItemCells[data.row.index];
+        if (rendered) {
+          data.cell.styles.minCellHeight = Math.max(data.cell.styles.minCellHeight || 0, rendered.heightMm + 3.5);
+        }
+      }
+    },
+    didDrawCell: (data) => {
+      if (data.section === 'body' && data.column.index === 1) {
+        const rendered = renderedBonItemCells[data.row.index];
+        if (rendered && rendered.dataUrl) {
+          const maxW = Math.max(10, data.cell.width - 4);
+          const drawW = Math.min(maxW, rendered.widthMm);
+          const drawH = rendered.heightMm * (drawW / rendered.widthMm);
+          const drawX = data.cell.x + 2;
+          const drawY = data.cell.y + Math.max(1.5, (data.cell.height - drawH) / 2);
+          doc.addImage(rendered.dataUrl, 'PNG', drawX, drawY, drawW, drawH);
+        }
+      }
     },
   });
 
@@ -418,6 +731,9 @@ export async function generateBonPDF(sale: Sale, settings: StoreSettings, action
   doc.rect(margin + sigBoxWidth + 10, currentY, sigBoxWidth, 22);
   doc.text('Cachet & Signature du Magasin', margin + sigBoxWidth + 14, currentY + 5);
 
+  // 7b. Automatic Instagram QR Code (centered at bottom if configured)
+  await drawInstagramQrFooterBlock(doc, settings, pageWidth, pageHeight, margin, currentY + 22);
+
   // 8. Footer Band (Clean Latin text + crisp Arabic canvas image to prevent mojibake glyphs)
   doc.setFillColor(30, 30, 36);
   doc.rect(margin, pageHeight - margin - 8, contentWidth, 8, 'F');
@@ -547,18 +863,8 @@ export async function generateWarrantyPDF(
     doc.text(legalText, margin + 6, margin + 30);
   }
 
-  // Right side of Header: Logo or Store Emblem
-  const emblemLetter = storeName.charAt(0).toUpperCase() || 'M';
-  const logoBoxSize = 36;
-  if (settings.logo) {
-    try {
-      doc.addImage(settings.logo, 'JPEG', pageWidth - margin - logoBoxSize - 3, margin + 3, logoBoxSize, logoBoxSize);
-    } catch {
-      drawEmblem(doc, pageWidth - margin - logoBoxSize - 3, margin + 3, emblemLetter);
-    }
-  } else {
-    drawEmblem(doc, pageWidth - margin - logoBoxSize - 3, margin + 3, emblemLetter);
-  }
+  // Right side of Header: Logo or Store Emblem (strictly contained inside header frame)
+  await drawHeaderLogo(doc, settings, storeName, pageWidth, margin, 38, true);
 
   // 3. Document Title Banner
   let currentY = margin + 44;
@@ -637,14 +943,22 @@ export async function generateWarrantyPDF(
   doc.setTextColor(75, 85, 99);
   doc.text(`Du ${sale.date} au ${endStr} inclus`, colRightX, currentY + 18);
 
-  // 5. Covered Items Table
+  // 5. Covered Items Table (Unicode/Arabic-safe product rendering)
   currentY += 26;
   const warrantyItems = sale.items.filter((it) => !it.isReturned);
+  const renderedWarrantyItemCells: Record<number, { dataUrl: string; widthMm: number; heightMm: number }> = {};
+
   const tableRows = warrantyItems.map((item, idx) => {
-    const imeiDisplay = item.imei ? item.imei : (item.category === 'phone' ? 'IMEI standard' : 'N/A');
+    const imeiDisplay = item.imei ? normalizeLatinForPdf(item.imei) : (item.category === 'phone' ? 'IMEI standard' : 'N/A');
+    const rawName = (item.name || '').trim() || '-';
+    let displayCell = normalizeLatinForPdf(rawName);
+    if (needsUnicodeCanvasRender(rawName)) {
+      renderedWarrantyItemCells[idx] = renderCellTextToDataUrl(rawName, 65, 28, '#1F2937', false);
+      displayCell = '';
+    }
     return [
       `${idx + 1}`,
-      item.name,
+      displayCell,
       imeiDisplay,
       `${months} mois`,
       sale.date,
@@ -682,6 +996,27 @@ export async function generateWarrantyPDF(
     },
     alternateRowStyles: {
       fillColor: [255, 255, 255],
+    },
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.column.index === 1) {
+        const rendered = renderedWarrantyItemCells[data.row.index];
+        if (rendered) {
+          data.cell.styles.minCellHeight = Math.max(data.cell.styles.minCellHeight || 0, rendered.heightMm + 3.5);
+        }
+      }
+    },
+    didDrawCell: (data) => {
+      if (data.section === 'body' && data.column.index === 1) {
+        const rendered = renderedWarrantyItemCells[data.row.index];
+        if (rendered && rendered.dataUrl) {
+          const maxW = Math.max(10, data.cell.width - 4);
+          const drawW = Math.min(maxW, rendered.widthMm);
+          const drawH = rendered.heightMm * (drawW / rendered.widthMm);
+          const drawX = data.cell.x + 2;
+          const drawY = data.cell.y + Math.max(1.5, (data.cell.height - drawH) / 2);
+          doc.addImage(rendered.dataUrl, 'PNG', drawX, drawY, drawW, drawH);
+        }
+      }
     },
   });
 
@@ -783,6 +1118,9 @@ export async function generateWarrantyPDF(
   // Cachet & Signature Magasin
   doc.rect(margin + sigBoxWidth + 10, currentY, sigBoxWidth, 24);
   doc.text('Cachet Officiel & Signature du Magasin', margin + sigBoxWidth + 14, currentY + 5);
+
+  // 7b. Automatic Instagram QR Code (centered at bottom if configured)
+  await drawInstagramQrFooterBlock(doc, settings, pageWidth, pageHeight, margin, currentY + 24);
 
   // 8. Footer Band
   doc.setFillColor(243, 244, 246);
@@ -927,18 +1265,8 @@ export async function generateCustomerStatementPDF(
     doc.text(legalText, margin + 6, margin + 30);
   }
 
-  // Logo / Emblem
-  const emblemLetter = storeName.charAt(0).toUpperCase() || 'M';
-  const logoBoxSize = 36;
-  if (settings.logo) {
-    try {
-      doc.addImage(settings.logo, 'JPEG', pageWidth - margin - logoBoxSize - 3, margin + 3, logoBoxSize, logoBoxSize);
-    } catch {
-      drawEmblem(doc, pageWidth - margin - logoBoxSize - 3, margin + 3, emblemLetter);
-    }
-  } else {
-    drawEmblem(doc, pageWidth - margin - logoBoxSize - 3, margin + 3, emblemLetter);
-  }
+  // Logo / Emblem (strictly contained inside header frame)
+  await drawHeaderLogo(doc, settings, storeName, pageWidth, margin, 38, true);
 
   // 3. Document Title Banner
   let currentY = margin + 44;
@@ -1272,15 +1600,8 @@ export async function generateRepairDepositPDF(
   if (settings.rc?.trim()) contactParts.push(`RC: ${settings.rc.trim()}`);
   doc.text(contactParts.join('  |  '), margin + 6, margin + 26);
 
-  // Store Logo
-  const logoBoxSize = 36;
-  if (settings.logo) {
-    try {
-      const logoX = pageWidth - margin - logoBoxSize - 4;
-      const logoY = margin + 1;
-      doc.addImage(settings.logo, 'PNG', logoX + 1.5, logoY + 1.5, logoBoxSize - 3, logoBoxSize - 3);
-    } catch {}
-  }
+  // Store Logo (strictly contained inside header frame)
+  await drawHeaderLogo(doc, settings, storeName, pageWidth, margin, 38, false);
 
   // 3. Receipt Title Banner
   const titleY = margin + 44;
@@ -1531,15 +1852,8 @@ export async function generateRepairDeliveryPDF(
   if (settings.ice?.trim()) contactParts.push(`ICE: ${settings.ice.trim()}`);
   doc.text(contactParts.join('  |  '), margin + 6, margin + 26);
 
-  // Logo
-  const logoBoxSize = 36;
-  if (settings.logo) {
-    try {
-      const logoX = pageWidth - margin - logoBoxSize - 4;
-      const logoY = margin + 1;
-      doc.addImage(settings.logo, 'PNG', logoX + 1.5, logoY + 1.5, logoBoxSize - 3, logoBoxSize - 3);
-    } catch {}
-  }
+  // Logo (strictly contained inside header frame)
+  await drawHeaderLogo(doc, settings, storeName, pageWidth, margin, 38, false);
 
   // Title Banner
   const titleY = margin + 44;

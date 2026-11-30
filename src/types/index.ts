@@ -385,8 +385,14 @@ export interface StoreSettings {
   phone: string;
   ice?: string; // Identifiant Commun de l'Entreprise
   rc?: string;
+  instagramUrl?: string;
+  instagramHandle?: string;
   defaultWarrantyMonths: number;
   receiptPaperWidth?: ReceiptPaperWidth; // '58mm' | '80mm' | 'A4'
+  autoPrintReceipt?: boolean; // Automatically trigger print dialog after sale
+  defaultStickerSize?: '38x25mm' | '50x30mm' | '40x30mm' | 'A4-sheet';
+  printerConnectionMode?: 'system' | 'usb_escpos' | 'bluetooth';
+  printerDeviceName?: string;
   language: 'ar' | 'fr';
   theme: 'dark' | 'light';
   lastBackupDate?: string;

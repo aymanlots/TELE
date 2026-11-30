@@ -19,6 +19,7 @@ import { formatMAD } from '../lib/currency';
 import { AppTab, Product } from '../types';
 import { getMoroccoDateString, getMoroccoYearMonth } from '../lib/dateUtils';
 import { useI18n } from '../i18n';
+import { useViewMode } from '../lib/viewMode';
 
 interface DashboardPageProps {
   onNavigate: (tab: AppTab, params?: any) => void;
@@ -261,6 +262,7 @@ const GoldInventoryBox3D: React.FC = () => (
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   const { language } = useI18n();
+  const { isMobileMode } = useViewMode();
   const isAr = language === 'ar';
 
   const [showCashClosureModal, setShowCashClosureModal] = useState(false);
@@ -671,16 +673,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   const latestSale = activeSales[0];
 
   return (
-    <div className="w-full space-y-4">
+    <div className={`w-full ${isMobileMode ? 'space-y-2.5' : 'space-y-4'}`}>
       {/* Live Cloud Sync Indicator Bar (Darija) */}
       <div
         dir={isAr ? 'rtl' : 'ltr'}
-        className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/25 shadow-sm"
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/25 shadow-sm ${
+          isMobileMode ? 'px-3 py-1.5' : 'px-3.5 py-2.5'
+        }`}
       >
         <div className="flex items-center gap-2 text-xs font-bold text-neutral-200">
-          <span>{isAr ? 'المزامنة السحابية:' : 'Sync Cloud :'}</span>
+          {!isMobileMode && <span>{isAr ? 'المزامنة السحابية:' : 'Sync Cloud :'}</span>}
           <SyncStatusBadge
-            showLastSync
+            showLastSync={!isMobileMode}
             onOpenConflicts={() => setShowConflictsModal(true)}
             onOpenSettings={() => onNavigate('settings', { tab: 'data' })}
           />
@@ -695,179 +699,276 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       </div>
 
       {/* ========================================================
-          ACTION-FIRST QUICK DAILY WORKFLOW BAR (3 Large Primary Buttons + Cash & Alerts)
+          ACTION-FIRST QUICK DAILY WORKFLOW BAR
           ======================================================== */}
-      <div dir={isAr ? 'rtl' : 'ltr'} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <button
-          type="button"
-          onClick={() => onNavigate('pos')}
-          className="p-4 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-neutral-950 shadow-[0_10px_28px_rgba(251,191,36,0.3)] border border-amber-300 transition-all active:scale-[0.98] flex items-center justify-between gap-3 cursor-pointer text-start"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-neutral-950/15 flex items-center justify-center shrink-0">
-              <ShoppingCart className="w-5 h-5 stroke-[2.5]" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm sm:text-base font-black truncate">
-                {isAr ? 'بيع جديد (الكاشة)' : 'Nouvelle Vente (Caisse)'}
-              </div>
-              <div className="text-[11px] font-bold text-neutral-900/80 truncate">
-                {isAr ? 'تقطيع بون سريع بالباركود' : 'Encaissement & bon rapide'}
-              </div>
-            </div>
-          </div>
-        </button>
+      {isMobileMode ? (
+        <div dir={isAr ? 'rtl' : 'ltr'} className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => onNavigate('pos')}
+            className="p-2.5 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 text-neutral-950 shadow-md border border-amber-300 active:scale-95 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer"
+          >
+            <ShoppingCart className="w-5 h-5 stroke-[2.5]" />
+            <span className="text-[11px] font-black leading-tight">
+              {isAr ? 'بيع جديد' : 'Vente'}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('stock', { action: 'add' })}
-          className="p-4 rounded-2xl bg-black/40 hover:bg-black/55 backdrop-blur-md border border-amber-500/35 hover:border-amber-400/60 text-white shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition-all active:scale-[0.98] flex items-center justify-between gap-3 cursor-pointer text-start"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-400 flex items-center justify-center shrink-0">
-              <QrCode className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm sm:text-base font-black truncate">
-                {isAr ? 'إضافة سلعة بالسكان' : 'Ajouter un Produit'}
-              </div>
-              <div className="text-[11px] font-semibold text-neutral-300 truncate">
-                {isAr ? 'تسجيل منتج أو IMEI جديد' : 'Nouveau stock ou IMEI'}
-              </div>
-            </div>
-          </div>
-        </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('stock', { action: 'add' })}
+            className="p-2.5 rounded-2xl bg-black/45 backdrop-blur-md border border-amber-500/35 text-white shadow-md active:scale-95 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer"
+          >
+            <QrCode className="w-5 h-5 text-amber-400" />
+            <span className="text-[11px] font-black leading-tight">
+              {isAr ? 'إضافة سلعة' : 'Stock +'}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('repairs', { action: 'add' })}
-          className="p-4 rounded-2xl bg-black/40 hover:bg-black/55 backdrop-blur-md border border-amber-500/35 hover:border-amber-400/60 text-white shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition-all active:scale-[0.98] flex items-center justify-between gap-3 cursor-pointer text-start"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-400 flex items-center justify-center shrink-0">
-              <Wrench className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm sm:text-base font-black truncate">
-                {isAr ? 'إصلاح جديد (الورشة)' : 'Nouvelle Réparation'}
+          <button
+            type="button"
+            onClick={() => onNavigate('repairs', { action: 'add' })}
+            className="p-2.5 rounded-2xl bg-black/45 backdrop-blur-md border border-amber-500/35 text-white shadow-md active:scale-95 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer"
+          >
+            <Wrench className="w-5 h-5 text-amber-400" />
+            <span className="text-[11px] font-black leading-tight">
+              {isAr ? 'إصلاح جديد' : 'Réparation'}
+            </span>
+          </button>
+        </div>
+      ) : (
+        <div dir={isAr ? 'rtl' : 'ltr'} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigate('pos')}
+            className="p-4 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-neutral-950 shadow-[0_10px_28px_rgba(251,191,36,0.3)] border border-amber-300 transition-all active:scale-[0.98] flex items-center justify-between gap-3 cursor-pointer text-start"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-neutral-950/15 flex items-center justify-center shrink-0">
+                <ShoppingCart className="w-5 h-5 stroke-[2.5]" />
               </div>
-              <div className="text-[11px] font-semibold text-neutral-300 truncate">
-                {isAr ? 'استلام هاتف وطباعة وصل' : 'Réception & ticket atelier'}
+              <div className="min-w-0">
+                <div className="text-sm sm:text-base font-black truncate">
+                  {isAr ? 'بيع جديد (الكاشة)' : 'Nouvelle Vente (Caisse)'}
+                </div>
+                <div className="text-[11px] font-bold text-neutral-900/80 truncate">
+                  {isAr ? 'تقطيع بون سريع بالباركود' : 'Encaissement & bon rapide'}
+                </div>
               </div>
             </div>
-          </div>
-        </button>
-      </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('stock', { action: 'add' })}
+            className="p-4 rounded-2xl bg-black/40 hover:bg-black/55 backdrop-blur-md border border-amber-500/35 hover:border-amber-400/60 text-white shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition-all active:scale-[0.98] flex items-center justify-between gap-3 cursor-pointer text-start"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-400 flex items-center justify-center shrink-0">
+                <QrCode className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm sm:text-base font-black truncate">
+                  {isAr ? 'إضافة سلعة بالسكان' : 'Ajouter un Produit'}
+                </div>
+                <div className="text-[11px] font-semibold text-neutral-300 truncate">
+                  {isAr ? 'تسجيل منتج أو IMEI جديد' : 'Nouveau stock ou IMEI'}
+                </div>
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('repairs', { action: 'add' })}
+            className="p-4 rounded-2xl bg-black/40 hover:bg-black/55 backdrop-blur-md border border-amber-500/35 hover:border-amber-400/60 text-white shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition-all active:scale-[0.98] flex items-center justify-between gap-3 cursor-pointer text-start"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-400 flex items-center justify-center shrink-0">
+                <Wrench className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm sm:text-base font-black truncate">
+                  {isAr ? 'إصلاح جديد (الورشة)' : 'Nouvelle Réparation'}
+                </div>
+                <div className="text-[11px] font-semibold text-neutral-300 truncate">
+                  {isAr ? 'استلام هاتف وطباعة وصل' : 'Réception & ticket atelier'}
+                </div>
+              </div>
+            </div>
+          </button>
+        </div>
+      )}
 
       {/* ========================================================
-          ROW 1: 3 TOP KPI CARDS
+          ROW 1: 3 TOP KPI CARDS (Compact 2+1 Grid on Mobile, 3D Cards on Desktop)
           ======================================================== */}
-      <div dir="ltr" className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* CARD 1 (LEFT): مبيعات وطلبات اليوم */}
-        <div
-          onClick={() => onNavigate('bons')}
-          className="bg-black/35 hover:bg-black/45 backdrop-blur-md border border-amber-500/30 hover:border-amber-400/50 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.12)] transition-all duration-200 flex flex-col items-center justify-center gap-3 text-center cursor-pointer relative overflow-hidden min-h-[210px]"
-        >
-          <h2 className="relative z-10 text-base sm:text-lg font-extrabold text-white tracking-tight drop-shadow">
-            {isAr ? 'مبيعات وطلبات اليوم' : "Ventes & Commandes d'Aujourd'hui"}
-          </h2>
-
-          <div className="relative z-10 flex items-center justify-center">
-            <GoldMoneyStack3D />
-          </div>
-
-          <div className="relative z-10 space-y-0.5">
-            <div className="text-2xl sm:text-3xl font-black tracking-tight drop-shadow">
-              <span className="text-white">DH </span>
-              <span className="text-amber-400">{formatDec(todayRevenue)}</span>
+      {isMobileMode ? (
+        <div dir={isAr ? 'rtl' : 'ltr'} className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => onNavigate('bons')}
+            className="p-3 rounded-2xl bg-black/45 backdrop-blur-md border border-amber-500/30 text-start cursor-pointer active:scale-[0.98]"
+          >
+            <div className="text-[11px] font-bold text-neutral-300">
+              {isAr ? 'مبيعات اليوم' : "Ventes d'aujourd'hui"}
             </div>
-            <div className="text-xs font-bold text-neutral-200 drop-shadow" dir={isAr ? 'rtl' : 'ltr'}>
-              {isAr
-                ? `عدد الطلبات اليوم: ${ordersTodayCount}`
-                : `Nombre de commandes : ${ordersTodayCount}`}
+            <div className="text-base font-black text-amber-400 font-mono mt-0.5" dir="ltr">
+              DH {formatDec(todayRevenue)}
             </div>
-          </div>
-        </div>
+            <div className="text-[10px] text-neutral-400 mt-0.5">
+              {isAr ? `${ordersTodayCount} طلبات` : `${ordersTodayCount} bons`}
+            </div>
+          </button>
 
-        {/* CARD 2 (CENTER): صافي الأرباح اليوم */}
-        <div
-          onClick={() => onNavigate('reports')}
-          className="bg-black/35 hover:bg-black/45 backdrop-blur-md border border-amber-500/30 hover:border-amber-400/50 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.12)] transition-all duration-200 flex flex-col items-center justify-center gap-3 text-center cursor-pointer relative overflow-hidden min-h-[210px]"
-        >
-          <h2 className="relative z-10 text-base sm:text-lg font-extrabold text-white tracking-tight drop-shadow">
-            {isAr ? 'صافي الأرباح اليوم' : "Bénéfice Net d'Aujourd'hui"}
-          </h2>
-
-          <div className="relative z-10 flex items-center justify-center">
-            <GoldTrendChart3D />
-          </div>
-
-          <div className="relative z-10 space-y-0.5">
-            <div className="text-2xl sm:text-3xl font-black tracking-tight text-emerald-400 drop-shadow">
+          <button
+            type="button"
+            onClick={() => onNavigate('reports')}
+            className="p-3 rounded-2xl bg-black/45 backdrop-blur-md border border-emerald-500/30 text-start cursor-pointer active:scale-[0.98]"
+          >
+            <div className="text-[11px] font-bold text-neutral-300">
+              {isAr ? 'صافي ربح اليوم' : 'Bénéfice Net'}
+            </div>
+            <div className="text-base font-black text-emerald-400 font-mono mt-0.5" dir="ltr">
               DH {formatDec(netProfitValue)}
             </div>
-            <div className="text-xs font-bold text-emerald-400/90 drop-shadow" dir={isAr ? 'rtl' : 'ltr'}>
-              {isAr ? `رقم المعاملات: ${ordersTodayCount}` : `Transactions : ${ordersTodayCount}`}
+            <div className="text-[10px] text-neutral-400 mt-0.5">
+              {isAr ? `المعاملات: ${ordersTodayCount}` : `Tx: ${ordersTodayCount}`}
             </div>
-          </div>
-        </div>
+          </button>
 
-        {/* CARD 3 (RIGHT): قيمة المخزون الجماعية */}
-        <div
-          onClick={() => onNavigate('stock')}
-          className="bg-black/35 hover:bg-black/45 backdrop-blur-md border border-amber-500/30 hover:border-amber-400/50 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.12)] transition-all duration-200 flex flex-col items-center justify-center gap-3 text-center cursor-pointer relative overflow-hidden min-h-[210px]"
-        >
-          <h2 className="relative z-10 text-base sm:text-lg font-extrabold text-white tracking-tight drop-shadow">
-            {isAr ? 'قيمة المخزون الجماعية' : 'Valeur Globale du Stock'}
-          </h2>
-
-          <div className="relative z-10 flex items-center justify-center">
-            <GoldInventoryBox3D />
-          </div>
-
-          <div className="relative z-10 space-y-0.5">
-            <div className="text-2xl sm:text-3xl font-black tracking-tight text-white drop-shadow">
+          <button
+            type="button"
+            onClick={() => onNavigate('stock')}
+            className="col-span-2 p-3 rounded-2xl bg-black/45 backdrop-blur-md border border-amber-500/25 flex items-center justify-between gap-2 text-start cursor-pointer active:scale-[0.98]"
+          >
+            <div>
+              <div className="text-[11px] font-bold text-neutral-300">
+                {isAr ? 'المخزون الإجمالي' : 'Stock Global'}
+              </div>
+              <div className="text-[11px] text-amber-300 font-bold mt-0.5">
+                {inventoryCount} {isAr ? 'صنف' : 'SKU'} • {totalUnitsInStock} {isAr ? 'قطعة' : 'unités'}
+              </div>
+            </div>
+            <div className="text-base font-black text-white font-mono" dir="ltr">
               DH {formatDec(totalStockValue)}
             </div>
-            <div className="text-xs font-bold text-neutral-200 drop-shadow">
-              {inStockPercentage}% • {inventoryCount}-{totalUnitsInStock}{' '}
-              {isAr ? 'قطعة SKU' : 'unités SKU'}
+          </button>
+        </div>
+      ) : (
+        <div dir="ltr" className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* CARD 1 (LEFT): مبيعات وطلبات اليوم */}
+          <div
+            onClick={() => onNavigate('bons')}
+            className="bg-black/35 hover:bg-black/45 backdrop-blur-md border border-amber-500/30 hover:border-amber-400/50 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.12)] transition-all duration-200 flex flex-col items-center justify-center gap-3 text-center cursor-pointer relative overflow-hidden min-h-[210px]"
+          >
+            <h2 className="relative z-10 text-base sm:text-lg font-extrabold text-white tracking-tight drop-shadow">
+              {isAr ? 'مبيعات وطلبات اليوم' : "Ventes & Commandes d'Aujourd'hui"}
+            </h2>
+
+            <div className="relative z-10 flex items-center justify-center">
+              <GoldMoneyStack3D />
+            </div>
+
+            <div className="relative z-10 space-y-0.5">
+              <div className="text-2xl sm:text-3xl font-black tracking-tight drop-shadow">
+                <span className="text-white">DH </span>
+                <span className="text-amber-400">{formatDec(todayRevenue)}</span>
+              </div>
+              <div className="text-xs font-bold text-neutral-200 drop-shadow" dir={isAr ? 'rtl' : 'ltr'}>
+                {isAr
+                  ? `عدد الطلبات اليوم: ${ordersTodayCount}`
+                  : `Nombre de commandes : ${ordersTodayCount}`}
+              </div>
+            </div>
+          </div>
+
+          {/* CARD 2 (CENTER): صافي الأرباح اليوم */}
+          <div
+            onClick={() => onNavigate('reports')}
+            className="bg-black/35 hover:bg-black/45 backdrop-blur-md border border-amber-500/30 hover:border-amber-400/50 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.12)] transition-all duration-200 flex flex-col items-center justify-center gap-3 text-center cursor-pointer relative overflow-hidden min-h-[210px]"
+          >
+            <h2 className="relative z-10 text-base sm:text-lg font-extrabold text-white tracking-tight drop-shadow">
+              {isAr ? 'صافي الأرباح اليوم' : "Bénéfice Net d'Aujourd'hui"}
+            </h2>
+
+            <div className="relative z-10 flex items-center justify-center">
+              <GoldTrendChart3D />
+            </div>
+
+            <div className="relative z-10 space-y-0.5">
+              <div className="text-2xl sm:text-3xl font-black tracking-tight text-emerald-400 drop-shadow">
+                DH {formatDec(netProfitValue)}
+              </div>
+              <div className="text-xs font-bold text-emerald-400/90 drop-shadow" dir={isAr ? 'rtl' : 'ltr'}>
+                {isAr ? `رقم المعاملات: ${ordersTodayCount}` : `Transactions : ${ordersTodayCount}`}
+              </div>
+            </div>
+          </div>
+
+          {/* CARD 3 (RIGHT): قيمة المخزون الجماعية */}
+          <div
+            onClick={() => onNavigate('stock')}
+            className="bg-black/35 hover:bg-black/45 backdrop-blur-md border border-amber-500/30 hover:border-amber-400/50 rounded-2xl p-5 shadow-[0_8px_32px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.12)] transition-all duration-200 flex flex-col items-center justify-center gap-3 text-center cursor-pointer relative overflow-hidden min-h-[210px]"
+          >
+            <h2 className="relative z-10 text-base sm:text-lg font-extrabold text-white tracking-tight drop-shadow">
+              {isAr ? 'قيمة المخزون الجماعية' : 'Valeur Globale du Stock'}
+            </h2>
+
+            <div className="relative z-10 flex items-center justify-center">
+              <GoldInventoryBox3D />
+            </div>
+
+            <div className="relative z-10 space-y-0.5">
+              <div className="text-2xl sm:text-3xl font-black tracking-tight text-white drop-shadow">
+                DH {formatDec(totalStockValue)}
+              </div>
+              <div className="text-xs font-bold text-neutral-200 drop-shadow">
+                {inStockPercentage}% • {inventoryCount}-{totalUnitsInStock}{' '}
+                {isAr ? 'قطعة SKU' : 'unités SKU'}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* ========================================================
           QUICK STORE STATUS BAR + COLLAPSIBLE 3D ANALYTICS TOGGLE
           ======================================================== */}
       <div
         dir={isAr ? 'rtl' : 'ltr'}
-        className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_24px_rgba(0,0,0,0.35)]"
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_24px_rgba(0,0,0,0.35)] ${
+          isMobileMode ? 'p-2.5' : 'p-3 gap-2.5'
+        }`}
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => setShowCashClosureModal(true)}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-300 font-bold text-xs transition cursor-pointer"
+            className={`flex items-center gap-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-300 font-bold text-xs transition cursor-pointer ${
+              isMobileMode ? 'px-2.5 py-1.5' : 'px-3.5 py-2'
+            }`}
           >
-            <Wallet className="w-4 h-4" />
+            <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             <span>{isAr ? 'إغلاق صندوق اليوم' : 'Clôture Caisse du Jour'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowLowStockModal(true)}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border font-bold text-xs transition cursor-pointer ${
+            className={`flex items-center gap-1.5 rounded-xl border font-bold text-xs transition cursor-pointer ${
+              isMobileMode ? 'px-2.5 py-1.5' : 'px-3.5 py-2'
+            } ${
               lowStockProducts.length > 0
                 ? 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/35 text-rose-300'
                 : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/35 text-emerald-300'
             }`}
           >
-            <AlertTriangle className="w-4 h-4" />
+            <AlertTriangle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             <span>
               {isAr
-                ? `تنبيهات النواقص (${lowStockProducts.length})`
-                : `Alertes Stock (${lowStockProducts.length})`}
+                ? `النواقص (${lowStockProducts.length})`
+                : `Alertes (${lowStockProducts.length})`}
             </span>
           </button>
         </div>
@@ -875,17 +976,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         <button
           type="button"
           onClick={() => setShowAnalytics((prev) => !prev)}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-amber-500/30 text-amber-300 font-black text-xs transition cursor-pointer ms-auto"
+          className={`flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-amber-500/30 text-amber-300 font-black text-xs transition cursor-pointer ms-auto ${
+            isMobileMode ? 'px-2.5 py-1.5' : 'px-4 py-2'
+          }`}
         >
-          <BarChart3 className="w-4 h-4 text-amber-400" />
+          <BarChart3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
           <span>
             {showAnalytics
               ? isAr
-                ? 'إخفاء التحليلات والمبيان (3D)'
-                : 'Masquer les Graphiques (3D)'
+                ? 'إخفاء المبيان'
+                : 'Masquer'
               : isAr
-              ? 'عرض التحليلات والمبيان المالي (3D)'
-              : 'Voir Graphiques & Analyses (3D)'}
+              ? 'المبيان (3D)'
+              : 'Analyses (3D)'}
           </span>
           {showAnalytics ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </button>

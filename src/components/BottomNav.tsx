@@ -15,6 +15,7 @@ import {
   Wallet,
   BarChart3,
   Activity,
+  Crown,
 } from 'lucide-react';
 import { AppTab } from '../types';
 import { useI18n } from '../i18n';
@@ -82,6 +83,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     { id: 'reports', label: language === 'ar' ? 'التقارير المالية' : 'Rapports', icon: BarChart3 },
     { id: 'expenses', label: t.nav.expenses, icon: Wallet },
     { id: 'activity', label: language === 'ar' ? 'سجل الأنشطة' : "Journal d'activité", icon: Activity },
+    { id: 'platform-admin', label: language === 'ar' ? 'إدارة المنصة' : 'Admin Plateforme', icon: Crown },
     { id: 'settings', label: t.nav.settings, icon: Settings },
   ];
 
