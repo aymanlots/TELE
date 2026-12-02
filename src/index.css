@@ -454,7 +454,9 @@ html.light select option {
    5. BUTTONS & TABLES (Clean Solid Gold Without Blinding Glow)
    ======================================================== */
 button.bg-amber-500,
-.bg-amber-500 {
+.bg-amber-500,
+button.bg-amber-400,
+.bg-amber-400 {
   background: #EAB308 !important;
   color: #09090B !important;
   font-weight: 800 !important;
@@ -464,7 +466,9 @@ button.bg-amber-500,
 }
 
 button.bg-amber-500:hover,
-.bg-amber-500:hover {
+.bg-amber-500:hover,
+button.bg-amber-400:hover,
+.bg-amber-400:hover {
   background: #FACC15 !important;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4) !important;
 }

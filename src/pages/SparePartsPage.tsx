@@ -444,7 +444,7 @@ export const SparePartsPage: React.FC<SparePartsPageProps> = ({
             )}
           </div>
 
-          <div className={`flex items-center gap-1.5 ${isMobileMode ? 'overflow-x-auto pb-0.5' : 'flex-wrap gap-2'}`}>
+          <div className={`flex flex-wrap items-center gap-1.5 ${isMobileMode ? 'w-full' : 'gap-2'}`}>
             {/* Brand Filter */}
             <select
               value={brandFilter}

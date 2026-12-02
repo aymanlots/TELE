@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Crown, Sparkles, X, Key, CheckCircle, ArrowRight, MessageCircle, ShieldCheck, Clock } from 'lucide-react';
 import { useLicensePlan, PLAN_FEATURES } from '../lib/licensePlan';
 import { openWhatsAppChat } from '../lib/whatsapp';
@@ -85,12 +86,12 @@ export const ProUpgradeModal: React.FC = () => {
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in overflow-y-auto"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in overflow-y-auto"
       dir={isAr ? 'rtl' : 'ltr'}
     >
-      <div className="relative w-full max-w-xl bg-neutral-900 border border-yellow-500/40 rounded-3xl p-5 sm:p-6 shadow-[0_20px_60px_rgba(0,0,0,0.85),0_0_40px_rgba(245,208,76,0.2)] text-white overflow-hidden my-auto">
+      <div className="relative w-full max-w-xl bg-neutral-900 border border-yellow-500/40 rounded-3xl p-4 sm:p-6 shadow-[0_20px_60px_rgba(0,0,0,0.85),0_0_40px_rgba(245,208,76,0.2)] text-white overflow-y-auto max-h-[92dvh] my-auto">
         {/* Ambient Gold Glow Behind Header */}
         <div className="absolute top-0 right-1/2 translate-x-1/2 w-64 h-32 bg-yellow-500/15 rounded-full blur-3xl pointer-events-none" />
 
@@ -405,7 +406,8 @@ export const ProUpgradeModal: React.FC = () => {
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

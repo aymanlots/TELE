@@ -502,7 +502,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ initialSubTab }) => {
       >
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 bg-black/60 p-1 rounded-full border border-yellow-500/25 overflow-x-auto">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 bg-black/60 p-1 rounded-2xl border border-yellow-500/25">
             <button
               type="button"
               onClick={() => setSubTab('overview')}

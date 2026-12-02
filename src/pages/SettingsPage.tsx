@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Settings,
@@ -2140,9 +2141,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
       />
 
       {/* Change Access Code Modal */}
-      {showChangePinModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-2xl bg-neutral-900 border border-amber-500/30 p-5 shadow-2xl space-y-4 text-xs">
+      {showChangePinModal &&
+        createPortal(
+          <div className="fixed inset-0 z-[95] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-xs">
+            <div className="w-full max-w-sm rounded-2xl bg-neutral-900 border border-amber-500/30 p-5 shadow-2xl space-y-4 text-xs max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
               <div className="flex items-center gap-2 font-bold text-sm text-neutral-100">
                 <KeyRound className="w-4 h-4 text-amber-400" />
@@ -2217,9 +2219,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved, ini
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Sync Conflicts Manual Resolver Modal */}
       <SyncConflictsModal

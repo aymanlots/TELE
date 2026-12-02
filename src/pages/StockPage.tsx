@@ -649,7 +649,7 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
     <div className={isMobileMode ? 'space-y-2.5' : 'space-y-4'}>
       {/* Mobile Mode: Compact 1-Line Stock Summary (No giant KPI cards blocking products!) */}
       {isMobileMode ? (
-        <div className="space-y-1.5">
+        <div className={`relative space-y-1.5 ${isSortMenuOpen ? 'z-40' : 'z-30'}`}>
           <div className="px-2.5 py-2 rounded-xl bg-black/45 backdrop-blur-md border border-amber-500/30 text-xs space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -811,7 +811,7 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
 
       {/* Filter, Search & Actions Glass Bar */}
       <div
-        className={`relative bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.55)] ${
+        className={`relative ${isSortMenuOpen && !isMobileMode ? 'z-40' : 'z-20'} bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.55)] ${
           isMobileMode ? 'p-2.5 space-y-2' : 'p-5 space-y-4'
         }`}
       >
@@ -860,8 +860,8 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
 
           {/* Action Buttons */}
           <div
-            className={`flex items-center gap-1.5 ${
-              isMobileMode ? 'w-full flex-nowrap overflow-x-auto pb-0.5' : 'flex-wrap shrink-0'
+            className={`flex flex-wrap items-center gap-1.5 ${
+              isMobileMode ? 'w-full' : 'shrink-0'
             }`}
           >
             {!isMobileMode && (
@@ -952,7 +952,7 @@ export const StockPage: React.FC<StockPageProps> = ({ initialSearch, initialActi
         </div>
 
         {/* Category Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto w-full py-0.5">
+        <div className="flex flex-wrap items-center gap-1.5 w-full py-0.5">
           <button
             onClick={() => setSelectedCategory('all')}
             className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition shrink-0 ${

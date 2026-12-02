@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Search, Smartphone, FileText, User, Hash, ArrowRight, Wrench } from 'lucide-react';
 import { db, getNetTotal } from '../db';
 import { Product, Sale, Customer, RepairOrder } from '../types';
@@ -135,10 +136,10 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     matchedSales.length +
     matchedRepairs.length;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 px-4 bg-black/85 backdrop-blur-md">
+  return createPortal(
+    <div className="fixed inset-0 z-[95] flex items-start justify-center pt-6 sm:pt-16 px-3 sm:px-4 bg-black/85 backdrop-blur-md">
       <div className="fixed inset-0" onClick={onClose} />
-      <div className="relative w-full max-w-2xl bg-neutral-900 border border-amber-500/35 rounded-2xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95),0_0_24px_rgba(212,175,55,0.12)] overflow-hidden z-10 flex flex-col max-h-[80vh]">
+      <div className="relative w-full max-w-2xl bg-neutral-900 border border-amber-500/35 rounded-2xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95),0_0_24px_rgba(212,175,55,0.12)] overflow-hidden z-10 flex flex-col max-h-[85dvh]">
         {/* Search Input Bar */}
         <div className="flex items-center gap-3 px-4 py-3.5 border-b border-amber-500/20 bg-neutral-950">
           <Search className="w-5 h-5 text-amber-400 shrink-0" />
@@ -385,6 +386,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

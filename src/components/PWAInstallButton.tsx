@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Download,
   Share,
@@ -36,14 +37,14 @@ export const InstallGuideModal: React.FC<InstallGuideModalProps> = ({
 
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4"
       onClick={onClose}
     >
       <div
         dir={isAr ? 'rtl' : 'ltr'}
-        className="w-full max-w-md rounded-2xl bg-neutral-900 border border-amber-500/40 p-5 shadow-2xl text-neutral-100 space-y-4"
+        className="w-full max-w-md rounded-2xl bg-neutral-900 border border-amber-500/40 p-4 sm:p-5 shadow-2xl text-neutral-100 space-y-4 max-h-[92dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
@@ -227,7 +228,8 @@ export const InstallGuideModal: React.FC<InstallGuideModalProps> = ({
             : 'Fermer'}
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

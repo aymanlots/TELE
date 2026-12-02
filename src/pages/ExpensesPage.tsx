@@ -644,7 +644,7 @@ export const ExpensesPage: React.FC = () => {
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           {/* Main View Tabs */}
-          <div className="flex items-center gap-1.5 p-1 bg-black/60 rounded-full border border-yellow-500/25 overflow-x-auto">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-black/60 rounded-2xl border border-yellow-500/25">
             <button
               type="button"
               onClick={() => setActiveTab('netProfit')}
@@ -726,8 +726,8 @@ export const ExpensesPage: React.FC = () => {
 
         {/* Period Filter (Today, Week, Month, Year, Custom) */}
         <div
-          className={`flex items-center gap-1.5 overflow-x-auto pt-0.5 ${
-            isMobileMode ? 'flex-nowrap' : 'flex-wrap gap-2 pt-1'
+          className={`flex flex-wrap items-center gap-1.5 pt-0.5 ${
+            isMobileMode ? '' : 'gap-2 pt-1'
           }`}
         >
           {(

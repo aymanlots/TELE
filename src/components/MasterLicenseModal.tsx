@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ShieldAlert,
   Crown,
@@ -192,9 +193,9 @@ export const MasterLicenseModal: React.FC = () => {
     setTimeout(() => setPinChangeMsg(''), 3000);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in" dir="rtl">
-      <div className="relative w-full max-w-2xl bg-neutral-900 border border-yellow-500/50 rounded-3xl shadow-[0_25px_80px_rgba(0,0,0,0.85),0_0_50px_rgba(245,208,76,0.25)] text-white overflow-hidden flex flex-col max-h-[92vh]">
+  return createPortal(
+    <div className="fixed inset-0 z-[105] flex items-center justify-center p-2.5 sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in" dir="rtl">
+      <div className="relative w-full max-w-2xl bg-neutral-900 border border-yellow-500/50 rounded-3xl shadow-[0_25px_80px_rgba(0,0,0,0.85),0_0_50px_rgba(245,208,76,0.25)] text-white overflow-hidden flex flex-col max-h-[92dvh]">
         
         {/* Top Header */}
         <div className="flex items-center justify-between px-5 sm:px-6 py-4 bg-neutral-950/80 border-b border-white/10 shrink-0">
@@ -274,7 +275,7 @@ export const MasterLicenseModal: React.FC = () => {
         ) : (
           <>
             {/* Navigation Tabs */}
-            <div className="flex items-center gap-1.5 px-4 pt-3 pb-2 bg-neutral-950/40 border-b border-white/10 overflow-x-auto shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 px-4 pt-3 pb-2 bg-neutral-950/40 border-b border-white/10 shrink-0">
               <button
                 type="button"
                 onClick={() => setActiveTab('plans')}
@@ -776,6 +777,7 @@ export const MasterLicenseModal: React.FC = () => {
         </div>
 
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

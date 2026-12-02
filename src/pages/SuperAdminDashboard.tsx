@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ShieldAlert,
   Crown,
@@ -740,7 +741,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({ onNavi
         </div>
 
         {/* Status Filter Buttons */}
-        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-black/50 border border-white/15 text-xs font-bold overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-black/50 border border-white/15 text-xs font-bold">
           <button
             type="button"
             onClick={() => setStatusFilter('all')}
@@ -1124,9 +1125,10 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({ onNavi
       {/* =======================================================================
           MODAL: ADD NEW SHOP DIRECTLY TO FIREBASE
          ======================================================================= */}
-      {showAddShopModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-3xl bg-neutral-950 border-2 border-amber-500/40 p-6 space-y-5 shadow-2xl text-start">
+      {showAddShopModal &&
+        createPortal(
+          <div className="fixed inset-0 z-[95] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+            <div className="w-full max-w-lg rounded-3xl bg-neutral-950 border-2 border-amber-500/40 p-5 sm:p-6 space-y-5 shadow-2xl text-start max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-amber-400 text-neutral-950 flex items-center justify-center font-black">
@@ -1255,16 +1257,18 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({ onNavi
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* =======================================================================
           MODAL: SEND IN-APP BROADCAST ALERT
          ======================================================================= */}
-      {showBroadcastModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-neutral-950 border-2 border-amber-500/40 p-6 space-y-4 shadow-2xl text-start">
+      {showBroadcastModal &&
+        createPortal(
+          <div className="fixed inset-0 z-[95] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+            <div className="w-full max-w-md rounded-3xl bg-neutral-950 border-2 border-amber-500/40 p-5 sm:p-6 space-y-4 shadow-2xl text-start max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center font-black">
@@ -1345,16 +1349,18 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({ onNavi
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* =======================================================================
           MODAL: SUSPEND ACCOUNT CONFIRMATION
          ======================================================================= */}
-      {targetShopForSuspension && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-neutral-950 border-2 border-rose-500/60 p-6 space-y-4 shadow-2xl text-start">
+      {targetShopForSuspension &&
+        createPortal(
+          <div className="fixed inset-0 z-[95] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+            <div className="w-full max-w-md rounded-3xl bg-neutral-950 border-2 border-rose-500/60 p-5 sm:p-6 space-y-4 shadow-2xl text-start max-h-[92dvh] overflow-y-auto">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-2xl bg-rose-500 text-neutral-950 font-black flex items-center justify-center shrink-0">
                 <ShieldAlert className="w-6 h-6" />
@@ -1404,16 +1410,18 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({ onNavi
                 <span>{isAr ? 'تأكيد تجميد الحساب فوراً' : 'Confirmer la suspension'}</span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* =======================================================================
           MODAL: DELETE SHOP FROM FIREBASE PERMANENTLY
          ======================================================================= */}
-      {targetShopForDelete && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-neutral-950 border-2 border-rose-500 p-6 space-y-4 shadow-2xl text-start">
+      {targetShopForDelete &&
+        createPortal(
+          <div className="fixed inset-0 z-[95] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+            <div className="w-full max-w-md rounded-3xl bg-neutral-950 border-2 border-rose-500 p-5 sm:p-6 space-y-4 shadow-2xl text-start max-h-[92dvh] overflow-y-auto">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-2xl bg-rose-500 text-white font-black flex items-center justify-center shrink-0">
                 <Trash2 className="w-6 h-6" />
@@ -1447,16 +1455,18 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({ onNavi
                 <span>{isAr ? 'نعم، مسح الحساب نهائياً' : 'Oui, supprimer'}</span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* =======================================================================
           MODAL: EDIT SHOP SECRET PIN
          ======================================================================= */}
-      {targetShopForPinEdit && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-3xl bg-neutral-950 border-2 border-amber-500/40 p-6 space-y-4 shadow-2xl text-start">
+      {targetShopForPinEdit &&
+        createPortal(
+          <div className="fixed inset-0 z-[95] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+            <div className="w-full max-w-sm rounded-3xl bg-neutral-950 border-2 border-amber-500/40 p-5 sm:p-6 space-y-4 shadow-2xl text-start max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div className="flex items-center gap-2">
                 <Key className="w-5 h-5 text-amber-400" />
@@ -1508,16 +1518,18 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({ onNavi
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* =======================================================================
           MODAL: CUSTOM EXPIRATION DATE
          ======================================================================= */}
-      {targetShopForCustomDate && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-3xl bg-neutral-950 border-2 border-amber-500/40 p-6 space-y-4 shadow-2xl text-start">
+      {targetShopForCustomDate &&
+        createPortal(
+          <div className="fixed inset-0 z-[95] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+            <div className="w-full max-w-sm rounded-3xl bg-neutral-950 border-2 border-amber-500/40 p-5 sm:p-6 space-y-4 shadow-2xl text-start max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div className="flex items-center gap-2">
                 <Calendar className="w-5 h-5 text-amber-400" />
@@ -1564,9 +1576,10 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({ onNavi
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Printer,
   Eye,
@@ -234,11 +235,11 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
     return addMonthsClamped(s.date, s.warrantyMonths);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150">
-      <div className="relative w-full max-w-3xl bg-neutral-900 border border-amber-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
+  return createPortal(
+    <div className="fixed inset-0 z-[90] flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150">
+      <div className="relative w-full max-w-3xl bg-neutral-900 border border-amber-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]">
         {/* Top Controls Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-neutral-950 border-b border-neutral-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 sm:px-4 py-3 bg-neutral-950 border-b border-neutral-800 shrink-0">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
               <Eye className="w-4 h-4" />
@@ -312,7 +313,7 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
         </div>
 
         {/* Scrollable Receipt Paper Preview Area */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-neutral-950/90 flex justify-center items-start">
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6 bg-neutral-950/90 flex justify-center items-start">
           <div
             className={`${previewWidthClass} bg-white text-black rounded-sm shadow-[0_10px_40px_rgba(0,0,0,0.85)] transition-all duration-200 overflow-hidden`}
             style={{
@@ -1107,21 +1108,21 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
         </div>
 
         {/* Bottom Action Bar */}
-        <div className="p-3.5 bg-neutral-950 border-t border-neutral-800 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="p-3 sm:p-3.5 bg-neutral-950 border-t border-neutral-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <button
             type="button"
             onClick={handleDownloadPdf}
-            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700 font-semibold text-xs transition"
+            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700 font-semibold text-xs transition cursor-pointer"
           >
             <FileDown className="w-4 h-4 text-amber-400" />
             <span>{language === 'ar' ? 'تحميل PDF A4' : 'Télécharger PDF A4'}</span>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 ms-auto">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-medium text-xs transition"
+              className="px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-medium text-xs transition cursor-pointer"
             >
               {language === 'ar' ? 'إغلاق' : 'Fermer'}
             </button>
@@ -1129,7 +1130,7 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
             <button
               type="button"
               onClick={handleBrowserPrint}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs transition shadow-md active:scale-95"
+              className="flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs transition shadow-md active:scale-95 cursor-pointer"
             >
               <Printer className="w-4 h-4" />
               <span>
@@ -1141,6 +1142,7 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

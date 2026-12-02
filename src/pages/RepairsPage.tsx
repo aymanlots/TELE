@@ -812,8 +812,8 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch, initial
           </div>
 
           <div
-            className={`flex items-center gap-1.5 ${
-              isMobileMode ? 'flex-nowrap overflow-x-auto pb-0.5' : 'flex-wrap gap-2'
+            className={`flex flex-wrap items-center gap-1.5 ${
+              isMobileMode ? 'w-full' : 'gap-2'
             }`}
           >
             <button
@@ -860,7 +860,7 @@ export const RepairsPage: React.FC<RepairsPageProps> = ({ initialSearch, initial
         </div>
 
         {/* Stage Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto w-full py-0.5">
+        <div className="flex flex-wrap items-center gap-1.5 w-full py-0.5">
           <button
             type="button"
             onClick={() => setStatusFilter('all')}

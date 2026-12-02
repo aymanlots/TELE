@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Printer,
   QrCode,
@@ -475,17 +476,17 @@ export const StickerPrintModal: React.FC<StickerPrintModalProps> = ({
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150">
-      <div className="relative w-full max-w-5xl bg-neutral-900 border border-amber-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
+  return createPortal(
+    <div className="fixed inset-0 z-[90] flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150">
+      <div className="relative w-full max-w-5xl bg-neutral-900 border border-amber-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 bg-neutral-950 border-b border-neutral-800">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
+        <div className="flex items-center justify-between px-4 py-3 bg-neutral-950 border-b border-neutral-800 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
               <QrCode className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="text-sm font-bold text-neutral-100">
+            <div className="min-w-0">
+              <h3 className="text-xs sm:text-sm font-bold text-neutral-100 truncate">
                 {isAr
                   ? 'إنشاء وطباعة ملصقات QR Code والباركود (للمنتجات، الإكسسوارات، الإصلاح)'
                   : 'Création & Impression Étiquettes QR Code & Code-Barres'}
@@ -501,14 +502,15 @@ export const StickerPrintModal: React.FC<StickerPrintModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-neutral-800 hover:bg-rose-500/20 hover:text-rose-300 text-neutral-400 border border-neutral-700 transition"
+            aria-label={isAr ? 'إغلاق' : 'Fermer'}
+            className="p-2 rounded-xl bg-neutral-800 hover:bg-rose-500/20 hover:text-rose-300 text-neutral-400 border border-neutral-700 transition cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Main Body: Left = Picker / Custom QR & Settings | Right = Live Sticker Preview */}
-        <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x rtl:lg:divide-x-reverse divide-neutral-800">
+        <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x rtl:lg:divide-x-reverse divide-neutral-800">
           {/* Left Column (5 cols): Sticker Options & Source Tabs */}
           <div className="lg:col-span-5 p-4 space-y-4 text-xs bg-neutral-900/60">
             {/* 1. Sticker Dimensions & Code Format */}
@@ -985,16 +987,16 @@ export const StickerPrintModal: React.FC<StickerPrintModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-3.5 bg-neutral-950 border-t border-neutral-800 flex items-center justify-between gap-3">
+        <div className="p-3 sm:p-3.5 bg-neutral-950 border-t border-neutral-800 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <div className="text-xs text-neutral-400">
             {expandedStickers.length}{' '}
             {isAr ? 'ملصق جاهز للطباعة' : 'étiquette(s) prête(s) à imprimer'}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 ms-auto">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-medium text-xs transition"
+              className="px-3.5 sm:px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-medium text-xs transition cursor-pointer"
             >
               {isAr ? 'إغلاق' : 'Fermer'}
             </button>
@@ -1002,7 +1004,7 @@ export const StickerPrintModal: React.FC<StickerPrintModalProps> = ({
               type="button"
               disabled={expandedStickers.length === 0}
               onClick={handlePrintStickers}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-neutral-950 font-black text-xs transition shadow-md active:scale-95"
+              className="flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-neutral-950 font-black text-xs transition shadow-md active:scale-95 cursor-pointer"
             >
               <Printer className="w-4 h-4" />
               <span>
@@ -1014,6 +1016,7 @@ export const StickerPrintModal: React.FC<StickerPrintModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

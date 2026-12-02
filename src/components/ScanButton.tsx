@@ -1,32 +1,57 @@
 import React, { useState } from 'react';
 import { Camera, ScanBarcode, QrCode } from 'lucide-react';
-import { BarcodeScannerModal, ScannerMode } from './BarcodeScannerModal';
+import {
+  BarcodeScannerModal,
+  ScannerMode,
+  BatchCartItemView,
+  BatchScanFeedback,
+} from './BarcodeScannerModal';
 import { useI18n } from '../i18n';
 
 export interface ScanButtonProps {
   onScan: (code: string, meta?: { isIMEI?: boolean; raw?: string }) => void;
   mode?: ScannerMode;
   continuous?: boolean;
+  allowDuplicateScans?: boolean;
   title?: string;
   helperText?: string;
   variant?: 'icon' | 'compact' | 'inline' | 'button';
   size?: 'sm' | 'md' | 'lg';
   label?: string;
   className?: string;
+  batchMode?: boolean;
+  batchCartItems?: BatchCartItemView[];
+  batchTotalAmount?: number;
+  batchTotalQty?: number;
+  lastScanFeedback?: BatchScanFeedback | null;
+  onBatchIncrement?: (index: number) => void;
+  onBatchDecrement?: (index: number) => void;
+  onBatchRemove?: (index: number) => void;
+  onBatchCheckout?: () => void;
 }
 
 export const ScanButton: React.FC<ScanButtonProps> = ({
   onScan,
   mode = 'any',
   continuous = false,
+  allowDuplicateScans = false,
   title,
   helperText,
   variant = 'icon',
   size = 'md',
   label,
   className = '',
+  batchMode = false,
+  batchCartItems,
+  batchTotalAmount,
+  batchTotalQty,
+  lastScanFeedback,
+  onBatchIncrement,
+  onBatchDecrement,
+  onBatchRemove,
+  onBatchCheckout,
 }) => {
-  const { t, language } = useI18n();
+  const { language } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
 
   const defaultLabel =
@@ -44,7 +69,7 @@ export const ScanButton: React.FC<ScanButtonProps> = ({
     (mode === 'imei'
       ? language === 'ar'
         ? 'مسح كود IMEI بكاميرا الهاتف'
-        : 'Scanner l\'IMEI avec la caméra'
+        : "Scanner l'IMEI avec la caméra"
       : language === 'ar'
       ? 'مسح الباركود أو QR Code بكاميرا الهاتف'
       : 'Scanner code-barres / QR avec la caméra');
@@ -63,6 +88,28 @@ export const ScanButton: React.FC<ScanButtonProps> = ({
     return <Camera className={size === 'sm' ? 'w-3.5 h-3.5' : size === 'lg' ? 'w-5 h-5' : 'w-4 h-4'} />;
   };
 
+  const modalNode = (
+    <BarcodeScannerModal
+      isOpen={isOpen}
+      onClose={() => setIsOpen(false)}
+      onScan={handleScan}
+      title={title}
+      mode={mode}
+      continuous={continuous}
+      allowDuplicateScans={allowDuplicateScans}
+      helperText={helperText}
+      batchMode={batchMode}
+      batchCartItems={batchCartItems}
+      batchTotalAmount={batchTotalAmount}
+      batchTotalQty={batchTotalQty}
+      lastScanFeedback={lastScanFeedback}
+      onBatchIncrement={onBatchIncrement}
+      onBatchDecrement={onBatchDecrement}
+      onBatchRemove={onBatchRemove}
+      onBatchCheckout={onBatchCheckout}
+    />
+  );
+
   // Inline button designed to fit snugly inside an input container
   if (variant === 'inline') {
     return (
@@ -77,15 +124,7 @@ export const ScanButton: React.FC<ScanButtonProps> = ({
           {renderIcon()}
         </button>
 
-        <BarcodeScannerModal
-          isOpen={isOpen}
-          onClose={() => setIsOpen(false)}
-          onScan={handleScan}
-          title={title}
-          mode={mode}
-          continuous={continuous}
-          helperText={helperText}
-        />
+        {modalNode}
       </>
     );
   }
@@ -109,15 +148,7 @@ export const ScanButton: React.FC<ScanButtonProps> = ({
           <span>{defaultLabel}</span>
         </button>
 
-        <BarcodeScannerModal
-          isOpen={isOpen}
-          onClose={() => setIsOpen(false)}
-          onScan={handleScan}
-          title={title}
-          mode={mode}
-          continuous={continuous}
-          helperText={helperText}
-        />
+        {modalNode}
       </>
     );
   }
@@ -141,15 +172,7 @@ export const ScanButton: React.FC<ScanButtonProps> = ({
         {renderIcon()}
       </button>
 
-      <BarcodeScannerModal
-        isOpen={isOpen}
-        onClose={() => setIsOpen(false)}
-        onScan={handleScan}
-        title={title}
-        mode={mode}
-        continuous={continuous}
-        helperText={helperText}
-      />
+      {modalNode}
     </>
   );
 };

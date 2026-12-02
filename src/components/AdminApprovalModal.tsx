@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ShieldAlert,
   KeyRound,
@@ -127,12 +128,12 @@ export const AdminApprovalModal: React.FC<AdminApprovalModalProps> = ({
     }
   };
 
-  return (
+  return createPortal(
     <div
       dir="rtl"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm"
     >
-      <div className="relative w-full max-w-md bg-black/85 backdrop-blur-2xl border border-yellow-500/35 rounded-[24px] p-6 shadow-[0_20px_60px_rgba(0,0,0,0.85)] space-y-4 text-white">
+      <div className="relative w-full max-w-md bg-black/85 backdrop-blur-2xl border border-yellow-500/35 rounded-[24px] p-5 sm:p-6 shadow-[0_20px_60px_rgba(0,0,0,0.85)] space-y-4 text-white max-h-[92dvh] overflow-y-auto">
         <div className="flex items-center justify-between border-b border-yellow-500/20 pb-3">
           <div className="flex items-center gap-2">
             <div className="p-2 rounded-xl bg-amber-500/20 border border-yellow-500/40 text-[#FFD700]">
@@ -217,7 +218,8 @@ export const AdminApprovalModal: React.FC<AdminApprovalModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -296,12 +298,12 @@ export const AdminApprovalsQueueModal: React.FC<AdminApprovalsQueueModalProps> =
     }
   };
 
-  return (
+  return createPortal(
     <div
       dir="rtl"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm"
     >
-      <div className="relative w-full max-w-lg bg-black/85 backdrop-blur-2xl border border-yellow-500/35 rounded-[24px] p-6 shadow-[0_20px_60px_rgba(0,0,0,0.85)] space-y-4 text-white max-h-[85vh] flex flex-col">
+      <div className="relative w-full max-w-lg bg-black/85 backdrop-blur-2xl border border-yellow-500/35 rounded-[24px] p-5 sm:p-6 shadow-[0_20px_60px_rgba(0,0,0,0.85)] space-y-4 text-white max-h-[90dvh] flex flex-col">
         <div className="flex items-center justify-between border-b border-yellow-500/20 pb-3 shrink-0">
           <div className="flex items-center gap-2">
             <div className="p-2 rounded-xl bg-amber-500/20 border border-yellow-500/40 text-[#FFD700]">
@@ -375,6 +377,7 @@ export const AdminApprovalsQueueModal: React.FC<AdminApprovalsQueueModalProps> =
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

@@ -487,7 +487,7 @@ export function AppContent() {
         {/* LEFT CONTENT AREA: Top Control & Search Bar -> Active Page */}
         <div className={`flex-1 min-w-0 flex flex-col ${isMobileMode ? 'gap-2.5' : 'gap-4'}`}>
           {/* TOP SEARCH & UTILITY BAR (Responsive: Search + PC/Mobile + Day/Night + Language + Approvals + Lock) */}
-          <div className="w-full flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="relative z-40 w-full flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             {/* Search Row */}
             <div className="flex-1 flex items-center gap-2 min-w-0">
               {!isMobileMode && (
@@ -906,9 +906,7 @@ export function AppContent() {
             return (
               <div
                 dir={language === 'ar' ? 'rtl' : 'ltr'}
-                className={`flex items-center gap-1.5 p-1.5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_24px_rgba(0,0,0,0.35)] ${
-                  isMobileMode ? 'flex-nowrap overflow-x-auto' : 'flex-wrap'
-                }`}
+                className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-black/35 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_24px_rgba(0,0,0,0.35)]"
               >
                 {visibleItems.map((sub) => {
                   const SubIcon = sub.icon;

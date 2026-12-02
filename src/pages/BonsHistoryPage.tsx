@@ -425,7 +425,7 @@ export const BonsHistoryPage: React.FC<BonsHistoryPageProps> = ({ initialSearch 
         </div>
 
         {/* Date & Status Filters */}
-        <div className={`flex items-center gap-1.5 w-full md:w-auto ${isMobileMode ? 'overflow-x-auto pb-0.5' : 'gap-2'}`}>
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full md:w-auto">
           {/* Date Picker */}
           <div className="relative shrink-0">
             <input
@@ -445,7 +445,7 @@ export const BonsHistoryPage: React.FC<BonsHistoryPageProps> = ({ initialSearch 
           </div>
 
           {/* Status buttons */}
-          <div className="flex items-center gap-1 bg-neutral-950 p-1 rounded-lg border border-neutral-800 text-[11px] shrink-0">
+          <div className="flex flex-wrap items-center gap-1 bg-neutral-950 p-1 rounded-lg border border-neutral-800 text-[11px]">
             <button
               onClick={() => setStatusFilter('all')}
               className={`px-2.5 py-1 rounded transition ${

@@ -37,10 +37,11 @@ import {
   DEFAULT_WHATSAPP_TEMPLATES_FR,
 } from '../lib/whatsapp';
 import { ScanButton } from '../components/ScanButton';
+import type { BatchScanFeedback } from '../components/BarcodeScannerModal';
 import { ReceiptPrintModal } from '../components/ReceiptPrintModal';
 import { UsedPhoneTradeInModal } from '../components/UsedPhoneTradeInModal';
 import { StickerPrintModal } from '../components/StickerPrintModal';
-import { extractIMEIFromRaw, playScanSuccessSound } from '../lib/scanner';
+import { extractIMEIFromRaw, playScanSuccessSound, playScanErrorSound } from '../lib/scanner';
 import { getMoroccoDateString } from '../lib/dateUtils';
 import { GlassKpiCard, GoldInventoryBox3D } from '../components/GoldenGlassUI';
 import { useViewMode } from '../lib/viewMode';
@@ -60,10 +61,12 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [isStickerModalOpen, setIsStickerModalOpen] = useState(false);
 
-  // Cart
+  // Cart & Batch Scanner Refs/Feedback
   const [cart, setCart] = useState<SaleItem[]>([]);
   const cartRef = useRef<SaleItem[]>([]);
   cartRef.current = cart;
+  const posSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const [lastScanFeedback, setLastScanFeedback] = useState<BatchScanFeedback | null>(null);
 
   // Customer Section
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | undefined>(undefined);
@@ -71,6 +74,8 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerCIN, setCustomerCIN] = useState('');
   const [customerType, setCustomerType] = useState<CustomerType>('retail');
+  const customerTypeRef = useRef<CustomerType>(customerType);
+  customerTypeRef.current = customerType;
   const [customerCreditLimit, setCustomerCreditLimit] = useState<number | undefined>(undefined);
   const [showNewCustomerModal, setShowNewCustomerModal] = useState(false);
 
@@ -127,6 +132,8 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
         .filter((p) => !p.deleted_at)
         .map(({ image, ...rest }) => rest as Product);
     }, []) || [];
+  const productsRef = useRef<Product[]>(products);
+  productsRef.current = products;
   const customers =
     useLiveQuery(async () => {
       const list = await db.customers.toArray();
@@ -280,22 +287,44 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
     });
   }, [warrantyMonths, language]);
 
-  // Add Product to Cart
-  const handleAddToCart = (product: Product) => {
+  // Add Product to Cart (Ref-synced to prevent dropped increments in rapid batch scanning)
+  const handleAddToCart = (
+    product: Product
+  ): { ok: boolean; title: string; subtitle?: string } => {
     if (product.quantity <= 0) {
-      error(`${product.name} est en rupture de stock.`);
-      return;
+      const msg =
+        language === 'ar'
+          ? `${product.name} نفد من المخزون.`
+          : `${product.name} est en rupture de stock.`;
+      error(msg);
+      return { ok: false, title: product.name, subtitle: language === 'ar' ? 'نفد المخزون' : 'Rupture' };
     }
+
+    const currentCart = cartRef.current;
+    const activeType: PriceType =
+      customerTypeRef.current === 'wholesale' && product.wholesalePrice > 0
+        ? 'wholesale'
+        : 'retail';
+    const unitPrice =
+      activeType === 'wholesale' ? product.wholesalePrice : product.retailPrice;
 
     if (product.category === 'phone') {
       // Find available IMEI
       const availableImei = product.imeiList?.find(
-        (i) => i.status === 'in_stock' && !cart.some((c) => c.imei === i.imei)
+        (i) => i.status === 'in_stock' && !currentCart.some((c) => c.imei === i.imei)
       );
 
       if (!availableImei) {
-        error(`Tous les numéros IMEI de ${product.name} sont déjà dans le panier ou vendus.`);
-        return;
+        const msg =
+          language === 'ar'
+            ? `كل أرقام IMEI لـ ${product.name} موجودة بالفعل في السلة أو مباعة.`
+            : `Tous les numéros IMEI de ${product.name} sont déjà dans le panier ou vendus.`;
+        error(msg);
+        return {
+          ok: false,
+          title: product.name,
+          subtitle: language === 'ar' ? 'لا يوجد IMEI متاح' : 'Aucun IMEI dispo',
+        };
       }
 
       const newItem: SaleItem = {
@@ -304,61 +333,102 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
         category: 'phone',
         imei: availableImei.imei,
         quantity: 1,
-        price: product.retailPrice,
-        originalPrice: product.retailPrice,
+        price: unitPrice,
+        originalPrice: unitPrice,
         costPrice: product.purchasePrice,
-        type: 'retail',
+        type: activeType,
       };
-      setCart((prev) => [...prev, newItem]);
+      const nextCart = [...currentCart, newItem];
+      cartRef.current = nextCart;
+      setCart(nextCart);
       success(`${product.name} ajouté (IMEI: ${availableImei.imei})`);
+      return {
+        ok: true,
+        title: product.name,
+        subtitle: `${formatMAD(unitPrice, language)} • IMEI`,
+      };
     } else {
-      // Non-phone item
-      const existingIndex = cart.findIndex((item) => item.productId === product.id);
+      // Non-phone item (accumulate quantity cleanly even during burst scans)
+      const existingIndex = currentCart.findIndex(
+        (item) => item.productId === product.id && item.category !== 'phone'
+      );
       if (existingIndex >= 0) {
-        const existing = cart[existingIndex];
+        const existing = currentCart[existingIndex];
         if (existing.quantity + 1 > product.quantity) {
-          error(`Stock maximal atteint (${product.quantity}) pour ${product.name}.`);
-          return;
+          error(
+            language === 'ar'
+              ? `تم بلوغ الحد الأقصى في المخزون (${product.quantity}) لـ ${product.name}.`
+              : `Stock maximal atteint (${product.quantity}) pour ${product.name}.`
+          );
+          return {
+            ok: false,
+            title: product.name,
+            subtitle: `${language === 'ar' ? 'الحد الأقصى' : 'Max'}: ${product.quantity}`,
+          };
         }
-        const updated = [...cart];
-        updated[existingIndex] = {
+        const nextQty = existing.quantity + 1;
+        const nextCart = [...currentCart];
+        nextCart[existingIndex] = {
           ...existing,
-          quantity: existing.quantity + 1,
+          quantity: nextQty,
         };
-        setCart(updated);
+        cartRef.current = nextCart;
+        setCart(nextCart);
+        success(`${product.name} (×${nextQty})`);
+        return {
+          ok: true,
+          title: product.name,
+          subtitle: `×${nextQty} • ${formatMAD(existing.price, language)}`,
+        };
       } else {
         const newItem: SaleItem = {
           productId: product.id!,
           name: product.name,
           category: product.category,
           quantity: 1,
-          price: product.retailPrice,
-          originalPrice: product.retailPrice,
+          price: unitPrice,
+          originalPrice: unitPrice,
           costPrice: product.purchasePrice,
-          type: 'retail',
+          type: activeType,
         };
-        setCart((prev) => [...prev, newItem]);
+        const nextCart = [...currentCart, newItem];
+        cartRef.current = nextCart;
+        setCart(nextCart);
+        success(`${product.name} ajouté au panier.`);
+        return {
+          ok: true,
+          title: product.name,
+          subtitle: `×1 • ${formatMAD(unitPrice, language)}`,
+        };
       }
-      success(`${product.name} ajouté au panier.`);
     }
   };
 
   // Change IMEI for phone item in cart
   const handleChangeItemImei = (cartIndex: number, newImei: string) => {
-    const updated = [...cart];
-    updated[cartIndex].imei = newImei;
+    const updated = [...cartRef.current];
+    updated[cartIndex] = { ...updated[cartIndex], imei: newImei };
+    cartRef.current = updated;
     setCart(updated);
   };
 
   // Instant Camera / USB Scanner Scan in POS (Barcode, QR, or Phone IMEI)
-  const handlePosScan = (scannedCode: string, meta?: { isIMEI?: boolean; raw?: string }) => {
+  const handlePosScan = (
+    scannedCode: string,
+    meta?: { isIMEI?: boolean; raw?: string; keepSearchClear?: boolean }
+  ) => {
     const code = scannedCode.trim();
     if (!code) return;
     const extractedImei = extractIMEIFromRaw(code);
     const currentCart = cartRef.current;
+    const activeProducts = productsRef.current;
+
+    const pushFeedback = (fb: Omit<BatchScanFeedback, 'id'>) => {
+      setLastScanFeedback({ id: Date.now() + Math.random(), ...fb });
+    };
 
     // 1. Check if code (or extracted 15-digit IMEI) matches a specific phone IMEI in stock
-    for (const p of products) {
+    for (const p of activeProducts) {
       if (p.category === 'phone' && p.imeiList) {
         const matchedImei = p.imeiList.find(
           (im) =>
@@ -368,24 +438,36 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
         );
         if (matchedImei) {
           if (matchedImei.status !== 'in_stock') {
+            playScanErrorSound();
             error(
               language === 'ar'
                 ? `هذا الـ IMEI (${matchedImei.imei}) مباع مسبقاً أو غير متوفر في المخزون.`
                 : `Cet IMEI (${matchedImei.imei}) est déjà vendu ou indisponible.`
             );
+            pushFeedback({
+              ok: false,
+              title: p.name,
+              subtitle: language === 'ar' ? 'IMEI مباع/غير متوفر' : 'IMEI vendu',
+            });
             return;
           }
           if (currentCart.some((c) => c.imei === matchedImei.imei)) {
+            playScanErrorSound();
             error(
               language === 'ar'
                 ? `هذا الهاتف (${matchedImei.imei}) موجود بالفعل في السلة!`
                 : `Ce téléphone (IMEI: ${matchedImei.imei}) est déjà dans le panier !`
             );
+            pushFeedback({
+              ok: false,
+              title: p.name,
+              subtitle: language === 'ar' ? 'موجود في السلة' : 'Déjà au panier',
+            });
             return;
           }
 
           const unitPrice =
-            customerType === 'wholesale' && p.wholesalePrice > 0
+            customerTypeRef.current === 'wholesale' && p.wholesalePrice > 0
               ? p.wholesalePrice
               : p.retailPrice;
 
@@ -398,83 +480,108 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
             price: unitPrice,
             originalPrice: unitPrice,
             costPrice: p.purchasePrice,
-            type: customerType === 'wholesale' ? 'wholesale' : 'retail',
+            type: customerTypeRef.current === 'wholesale' ? 'wholesale' : 'retail',
           };
-          setCart((prev) => {
-            if (prev.some((c) => c.imei === matchedImei.imei)) return prev;
-            return [...prev, newItem];
-          });
+          const nextCart = [...currentCart, newItem];
+          cartRef.current = nextCart;
+          setCart(nextCart);
           setProductSearch('');
           success(`${t.scanner.phoneWithIMEIFound} (${p.name} - ${matchedImei.imei})`);
+          pushFeedback({
+            ok: true,
+            title: p.name,
+            subtitle: `${formatMAD(unitPrice, language)} • IMEI`,
+          });
           return;
         }
       }
     }
 
     // 2. Check if code matches a product barcode
-    const matchedProduct = products.find(
+    const matchedProduct = activeProducts.find(
       (p) => p.barcode && p.barcode.trim().toLowerCase() === code.toLowerCase()
     );
     if (matchedProduct) {
-      handleAddToCart(matchedProduct);
+      const res = handleAddToCart(matchedProduct);
+      if (!res.ok) playScanErrorSound();
+      pushFeedback(res);
       setProductSearch('');
       return;
     }
 
     // 3. Check if code matches product name or QR code format
-    const matchedByName = products.find(
+    const matchedByName = activeProducts.find(
       (p) => p.name.trim().toLowerCase() === code.toLowerCase() || `PROD-${p.id}` === code
     );
     if (matchedByName) {
-      handleAddToCart(matchedByName);
+      const res = handleAddToCart(matchedByName);
+      if (!res.ok) playScanErrorSound();
+      pushFeedback(res);
       setProductSearch('');
       return;
     }
 
     // 4. Not found
-    setProductSearch(code);
+    playScanErrorSound();
+    if (!meta?.keepSearchClear) {
+      setProductSearch(code);
+    }
     if (/^\d{15}$/.test(extractedImei) || meta?.isIMEI) {
       error(`${t.scanner.imeiNotFound} (${extractedImei || code})`);
+      pushFeedback({
+        ok: false,
+        title: extractedImei || code,
+        subtitle: language === 'ar' ? 'IMEI غير موجود' : 'IMEI introuvable',
+      });
     } else {
       error(`${t.scanner.productNotFound} (${code})`);
+      pushFeedback({
+        ok: false,
+        title: code,
+        subtitle: language === 'ar' ? 'منتج غير موجود' : 'Introuvable',
+      });
     }
   };
 
   // 4. Update Item Price manually per sale line (does NOT alter catalog product price)
   const handleUpdatePrice = (cartIndex: number, newPrice: number) => {
-    const updated = [...cart];
+    const updated = [...cartRef.current];
     updated[cartIndex] = {
       ...updated[cartIndex],
       price: Math.max(0, newPrice),
     };
+    cartRef.current = updated;
     setCart(updated);
   };
 
   // Toggle Retail / Wholesale Price for item
   const handleTogglePriceType = (cartIndex: number) => {
-    const item = cart[cartIndex];
-    const product = products.find((p) => p.id === item.productId);
+    const item = cartRef.current[cartIndex];
+    const product = productsRef.current.find((p) => p.id === item.productId);
     if (!product) return;
 
     const newType: PriceType = item.type === 'retail' ? 'wholesale' : 'retail';
     const newPrice = newType === 'retail' ? product.retailPrice : product.wholesalePrice;
 
-    const updated = [...cart];
+    const updated = [...cartRef.current];
     updated[cartIndex] = {
       ...item,
       type: newType,
       price: newPrice,
     };
+    cartRef.current = updated;
     setCart(updated);
   };
 
   // Update Item Quantity
   const handleUpdateQuantity = (cartIndex: number, qty: number) => {
-    const item = cart[cartIndex];
-    const product = products.find((p) => p.id === item.productId);
+    const item = cartRef.current[cartIndex];
+    if (!item) return;
+    const product = productsRef.current.find((p) => p.id === item.productId);
     if (!product) return;
 
     if (qty > product.quantity) {
+      playScanErrorSound();
       error(`Stock insuffisant (${product.quantity} disponibles).`);
       return;
     }
@@ -484,14 +591,17 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
       return;
     }
 
-    const updated = [...cart];
+    const updated = [...cartRef.current];
     updated[cartIndex] = { ...item, quantity: qty };
+    cartRef.current = updated;
     setCart(updated);
   };
 
   // Remove Item from Cart
   const handleRemoveItem = (cartIndex: number) => {
-    setCart((prev) => prev.filter((_, idx) => idx !== cartIndex));
+    const next = cartRef.current.filter((_, idx) => idx !== cartIndex);
+    cartRef.current = next;
+    setCart(next);
   };
 
   // Select Customer from existing list
@@ -875,6 +985,7 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
                 <div className="relative flex-1">
                   <Search className="w-4 h-4 text-[#FFD700] absolute start-3 top-1/2 -translate-y-1/2" />
                   <input
+                    ref={posSearchInputRef}
                     type="text"
                     value={productSearch}
                     onChange={(e) => {
@@ -889,7 +1000,7 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
                         );
                         if (matched) {
                           playScanSuccessSound();
-                          handlePosScan(trimmed, { isIMEI: true });
+                          handlePosScan(trimmed, { isIMEI: true, keepSearchClear: true });
                         }
                       }
                     }}
@@ -898,6 +1009,7 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
                         e.preventDefault();
                         playScanSuccessSound();
                         handlePosScan(productSearch);
+                        posSearchInputRef.current?.focus();
                       }
                     }}
                     placeholder={
@@ -910,19 +1022,55 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
                 </div>
                 <ScanButton
                   onScan={(code, meta) => {
-                    const clean = extractIMEIFromRaw(code.trim()) || code.trim();
-                    setProductSearch(clean);
-                    handlePosScan(code, meta);
+                    handlePosScan(code, { ...meta, keepSearchClear: true });
                   }}
                   mode="any"
                   continuous={true}
+                  allowDuplicateScans={true}
+                  batchMode={true}
+                  batchCartItems={cart.map((c) => ({
+                    name: c.name,
+                    quantity: c.quantity,
+                    price: c.price,
+                    imei: c.imei,
+                    category: c.category,
+                  }))}
+                  batchTotalAmount={finalTotal}
+                  batchTotalQty={totalCartQty}
+                  lastScanFeedback={lastScanFeedback}
+                  onBatchIncrement={(idx) => {
+                    const item = cartRef.current[idx];
+                    if (item) handleUpdateQuantity(idx, item.quantity + 1);
+                  }}
+                  onBatchDecrement={(idx) => {
+                    const item = cartRef.current[idx];
+                    if (item) handleUpdateQuantity(idx, item.quantity - 1);
+                  }}
+                  onBatchRemove={(idx) => handleRemoveItem(idx)}
+                  onBatchCheckout={() => {
+                    document
+                      .getElementById('pos-checkout-section')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
                   variant="button"
-                  label={language === 'ar' ? 'مسح (Scan)' : 'Scan'}
-                  title={t.scanner.scanBarcodeOrQR}
+                  label={
+                    language === 'ar'
+                      ? totalCartQty > 0
+                        ? `بيع سريع (${totalCartQty})`
+                        : 'بيع سريع (Batch)'
+                      : totalCartQty > 0
+                      ? `Rafale (${totalCartQty})`
+                      : 'Scan Rafale'
+                  }
+                  title={
+                    language === 'ar'
+                      ? 'وضع البيع السريع المتعدد (Batch Barcode Scanning)'
+                      : 'Mode Rafale — Scan Rapide Multi-Articles'
+                  }
                   helperText={
                     language === 'ar'
-                      ? 'امسح IMEI الهاتف أو الباركود ليضاف فوراً إلى سلة البيع'
-                      : "Scannez l'IMEI du téléphone ou le code-barres pour l'ajouter au panier"
+                      ? 'امسح عدة منتجات أو IMEI متتالية دون إغلاق الكاميرا — كتزاد مباشرة للسلة'
+                      : 'Scannez plusieurs articles ou IMEI à la suite sans fermer — ajout direct au panier'
                   }
                 />
               </div>
@@ -946,7 +1094,7 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
             </div>
 
             {/* Quick category filter */}
-            <div className="flex items-center gap-2 overflow-x-auto py-1 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 py-1 text-xs">
               <button
                 onClick={() => setSelectedCategory('all')}
                 className={`px-3.5 py-1.5 rounded-full transition font-bold ${
@@ -1249,7 +1397,7 @@ export const PosPage: React.FC<PosPageProps> = ({ onNavigateToBons }) => {
         </div>
 
         {/* Right Column (5 cols): Customer, Payment, Total & Print */}
-        <div className="lg:col-span-5 space-y-4">
+        <div id="pos-checkout-section" className="lg:col-span-5 space-y-4">
           <div className="relative overflow-hidden bg-black/35 backdrop-blur-md border border-amber-500/30 rounded-2xl p-6 shadow-[0_8px_32px_rgba(0,0,0,0.55)] space-y-4 text-xs">
             <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-yellow-300/40 to-transparent" />
             {/* Customer Header */}
